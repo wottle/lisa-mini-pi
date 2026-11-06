@@ -15,7 +15,7 @@ STL/OBJ files for the Lisa Mini Pi case, sized around the repurposed iPad
 | `Lisa-Mini-Pi_LCD-Side-Clips_qty2.stl` | **2** | Side clips holding the LCD panel in place - print **two** of this part as well. |
 | `Lisa-Mini-Pi_Lisa-Badge.stl` | 1 | Decorative Lisa logo badge. |
 | `Lisa-Mini-Pi_Blank-Small-Badge.stl` | 1 | Blank badge variant, if you'd rather not print the Lisa logo. |
-| `Lisa-Mini-Pi_All-Plates.3mf` | - | Slicer project file with every part above laid out on build plates together - open this instead of the individual STLs if your slicer supports `.3mf` and you want everything queued up at once. |
+| `Lisa-Mini-Pi_All-Plates.3mf` | - | Slicer project (Creality Print) with the front, clips, back/skirt and power-button cap laid out on four build plates (see below). Open this instead of the individual files if you want everything queued up at once. It does **not** include the badges - print those from their STLs. |
 
 Raspberry Pi mounting fits a Pi 3B, 4B, or 5 - **Pi 4B is the
 recommended target**: better performance than a Pi 3B (see
@@ -53,4 +53,16 @@ transfer):
 The `.obj` files import directly into common slicers; no STL conversion is needed.
 
 **Not yet verified:** orientation/supports for the clips, badges, and power-button cap, and the bed size required.
-`Lisa-Mini-Pi_All-Plates.3mf` lays the parts out on build plates, but it predates the `.obj` back/skirt files and still contains the old one-piece back, so use it only for the front, clips, badges and button cap. If you learn anything worth recording here, please contribute it back.
+
+### Plates in `Lisa-Mini-Pi_All-Plates.3mf`
+
+| Plate | Name | Contents |
+|---|---|---|
+| 1 | BackCase_NoPowerBtn | No-button back + skirt |
+| 2 | FrontCase-iPadLCD | Front panel + side and bottom clips |
+| 3 | BackCase_W_Power_Btn | Power-button back + skirt |
+| 4 | Power Button - white | Power-button cap |
+
+Print plate 1 **or** plate 3 (not both), depending on which back you want; plate 4 is only needed with the power-button back.
+
+Not yet verified: orientation/supports for the badges, and the bed size required. If you learn anything worth recording here, please contribute it back.
