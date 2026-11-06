@@ -7,6 +7,8 @@ STL files for the Lisa Mini Pi case, sized around the repurposed iPad
 |---|---|---|
 | `Lisa-Mini-Pi_Front-iPad-LCD.stl` | 1 | Front panel/bezel, cut for the iPad 1/2 LCD. |
 | `Lisa-Mini-Pi_Back-With_Power_Button.stl` | 1 | Back piece **with** a cutout for the keyboard-switch power button + LED. Use this one, not the no-button variant, if you're wiring up the GPIO power button (see `../../docs/software-setup.md` §2). |
+| `Lisa-Mini-Pi_Back-With_Power_Button.obj` | 1 | **Newer, support-optimized** revision of the back piece above (power-button variant). Redesigned to minimize supports: only a small section of the back still needs them, and only **build-plate-touching supports** (no supports in mid-air). Use this instead of the `.stl` version. |
+| `Lisa-Mini-Pi_Skirt-With_Power_Button.obj` | 1 | The skirt, now a **separate piece** (it was part of the back in the older `.stl`). Print it alongside the new `.obj` back piece; it is not needed with the older one-piece `.stl`. |
 | `Lisa-Mini-Pi_Back-NO_Power_Button.stl` | 1 | Back piece with **no** power-button cutout - print this instead if you don't want the extra wiring/parts of a physical power switch. Print exactly one back piece, not both. |
 | `Lisa-Mini-Pi_Power-Button.stl` | 1 | The power button cap/bezel itself - only needed with the "With Power Button" back piece. |
 | `Lisa-Mini-Pi_LCD-Bottom-Clips_qty2.stl` | **2** | Bottom clips holding the LCD panel in place - print **two** of this part (the `qty2` in the filename is the actual required count, not a typo/leftover). |
@@ -40,12 +42,15 @@ transfer):
 | Layer height | 0.2mm for most parts; 0.12mm with ironing enabled for `Lisa-Mini-Pi_Lisa-Badge.stl`/`Lisa-Mini-Pi_Blank-Small-Badge.stl` (surface quality on a flat visible logo plate) |
 | Material | [Polar Filament Retro Platinum PLA](https://polarfilament.com/products/retro-platinum-pla-1kg-1-75mm) — metallic silver/platinum finish for a classic-computing look; no warping issues on the LisaFPGA case's large front/back shells with this filament |
 
-**Not yet verified for this specific case's parts** (unlike the settings
-above, which are safe general-purpose starting points): per-part print
-orientation, which parts need supports, and the actual bed size required
-- `Lisa-Mini-Pi_All-Plates.3mf` already lays every part out on build
-plates, so opening that in your slicer is the fastest way to get real
-orientation/plating without guessing. If you print from scratch and
-learn anything worth recording here (a part that needs supports, an
-orientation that avoided them, the bed size the `.3mf` plates assume),
-please contribute it back.
+### Orientation and supports
+
+| Part | Orientation | Supports |
+|---|---|---|
+| Front (`Front-iPad-LCD.stl`) | Front face down on the bed | Needed under the recessed button cut-outs on the front. A rough finish there is fine - the buttons cover that surface. |
+| Back (`Back-With_Power_Button.obj`) | Back face down on the bed | Only a small section of the back needs support, and only **build plate** supports (nothing mid-air). |
+| Skirt (`Skirt-With_Power_Button.obj`) | Separate piece | Not recorded yet. |
+
+The `.obj` files import directly into common slicers; no STL conversion is needed.
+
+**Not yet verified:** orientation/supports for the clips, badges, and power-button cap, and the bed size required.
+`Lisa-Mini-Pi_All-Plates.3mf` already lays the original `.stl` parts out on build plates (it predates the new `.obj` files), so it is a quick way to get plating for those. If you learn anything worth recording here, please contribute it back.
