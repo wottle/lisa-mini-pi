@@ -38,7 +38,7 @@ transfer):
 | Setting | Value |
 |---|---|
 | Wall thickness | ~2.4mm (2 perimeters at 0.4mm nozzle, or adjust to match) |
-| Infill | 15–20% |
+| Infill | 15% grid (the `.3mf` uses 15%) |
 | Layer height | 0.2mm for most parts; 0.12mm with ironing enabled for `Lisa-Mini-Pi_Lisa-Badge.stl`/`Lisa-Mini-Pi_Blank-Small-Badge.stl` (surface quality on a flat visible logo plate) |
 | Material | [Polar Filament Retro Platinum PLA](https://polarfilament.com/products/retro-platinum-pla-1kg-1-75mm) — metallic silver/platinum finish for a classic-computing look; no warping issues on the LisaFPGA case's large front/back shells with this filament |
 
@@ -52,7 +52,20 @@ transfer):
 
 The `.obj` files import directly into common slicers; no STL conversion is needed.
 
-**Not yet verified:** orientation/supports for the clips, badges, and power-button cap, and the bed size required.
+**Not yet verified:** orientation/supports for the clips, badges, and power-button cap.
+
+### Settings stored in `Lisa-Mini-Pi_All-Plates.3mf`
+
+Checked against the project file (Creality Print, Creality K2 Plus, 0.4 mm nozzle, `0.20mm Standard` profile). These match the table above: 0.2 mm layers, 2 wall loops, 15% grid infill.
+
+| Setting | Value in the `.3mf` |
+|---|---|
+| Top / bottom shell layers | 5 / 3 |
+| Filament | Generic PLA, 220 °C nozzle, 50 °C bed (everything, including the white power-button cap) |
+| Supports | Auto, **build plate only**, 30° threshold, applied project-wide. The front panel is overridden to **manual** supports (painted under the button cut-outs). |
+| Brim | Auto |
+| Ironing | Off |
+| Bed size assumed | 350 × 350 mm (K2 Plus). The back piece is ~330 × 220 mm, so a bed of at least ~335 × 225 mm is needed. |
 
 ### Plates in `Lisa-Mini-Pi_All-Plates.3mf`
 
@@ -65,4 +78,4 @@ The `.obj` files import directly into common slicers; no STL conversion is neede
 
 Print plate 1 **or** plate 3 (not both), depending on which back you want; plate 4 is only needed with the power-button back.
 
-Not yet verified: orientation/supports for the badges, and the bed size required. If you learn anything worth recording here, please contribute it back.
+Not yet verified: orientation/supports for the badges. If you learn anything worth recording here, please contribute it back.
