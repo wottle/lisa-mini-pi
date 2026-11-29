@@ -53,8 +53,8 @@ missing on a Pi 3B set up this way - that's expected, not a bug to fix.
 ## 1. Apple Lisa emulation: building the patched LisaEm
 
 The stock `arcanebyte/lisaem` has a couple of Linux/ARM-specific bugs.
-`wottle/lisaem` (branch `pi4-lisa-fixes`) carries the fixes on top of
-`arcanebyte/lisaem`'s `master`, including:
+`wottle/lisaem` (branch `pi-fuji-media`, which builds on `pi4-lisa-fixes` and adds the FujiNet serial
+port with its `M:` media device) carries the fixes on top of `arcanebyte/lisaem`'s `master`, including:
 
 > **One branch for every build (2026-11-21).** The Pi 5 originally ran the
 > `lisa-fixes-1024x768` branch and the Lisa Mini ran a separate
@@ -100,7 +100,7 @@ export PATH=/usr/local/wx3.2.1-gtk/bin:$PATH
 ### Building
 
 ```bash
-git clone --branch pi4-lisa-fixes https://github.com/wottle/lisaem.git ~/lisaem-fixes-src
+git clone --branch pi-fuji-media https://github.com/wottle/lisaem.git ~/lisaem-fixes-src
 cd ~/lisaem-fixes-src
 export PATH=/usr/local/wx3.2.1-gtk/bin:$PATH
 ./build.sh clean build
@@ -124,6 +124,11 @@ An incremental single-file rebuild is light enough to usually be fine
 without dropping to console, but watch `free -h` if in doubt.
 
 The resulting binary is `~/lisaem-fixes-src/bin/lisaem`.
+
+### Lisa Store (catalog and disk mounting)
+
+To browse the Lisa software catalog and mount disk images from inside the Lisa, LisaEm needs the FujiNet
+on Serial B, an all-zero serial number and a build with the `M:` media device. See `lisa-store-setup.md`.
 
 ### Required launch environment
 

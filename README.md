@@ -225,6 +225,8 @@ stay off.
 - `docs/software-setup.md` — end-to-end setup guide: building the patched
   LisaEm, installing every emulator, wiring the physical power
   button/LED, the boot splash, and the boot-time systemd setup.
+- `docs/lisa-store-setup.md` — setting up LisaEm (FujiNet on Serial B, serial number, disk cache) to browse
+  the Lisa software catalog and mount disk images with Lisa Store.
 - `software/lisa-pi-launcher/SETUP.md` — a second, older setup doc
   covering the launcher/LisaEm/Basilisk II/Mini vMac in more detail; it
   does not cover Previous or LinApple (see the note at its top).
@@ -232,6 +234,6 @@ stay off.
 ## Related repos
 
 - [`wottle/lisaem`](https://github.com/wottle/lisaem) (branch
-  `pi4-lisa-fixes`) — patched fork of `arcanebyte/lisaem` used for the
+  `pi-fuji-media`) — patched fork of `arcanebyte/lisaem` used for the
   Apple Lisa environment. See `docs/software-setup.md` for what's patched
   and why.

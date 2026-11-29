@@ -41,6 +41,13 @@
 # it, so an interrupted run (or a deliberate second pass after fixing
 # something) doesn't redo completed steps or duplicate config.
 #
+# LisaEm comes from the pi-fuji-media branch: the Pi fixes (1024x768 fill
+# mode, signed-char fix, kiosk options) plus the emulated FujiNet serial
+# port and its M: media device, which Lisa Store uses to browse the
+# catalog and mount disk images. The FujiNet's web fetches run the curl
+# command (installed in step 1), so wx needs no web-request support. An existing ~/lisaem-fixes-src is left alone; see
+# docs/lisa-store-setup.md to switch an older install over.
+#
 # Version pins (wxWidgets 3.2.1, Previous 4.4-0wmlive1, LinApple
 # v3.0-beta-3) match what docs/software-setup.md documents as
 # known-working as of 2026-09-25 - like the docs themselves, these will
@@ -138,14 +145,14 @@ fi
 export PATH="$WX_PREFIX/bin:$PATH"
 
 # ---------------------------------------------------------------------
-step "4. LisaEm (wottle/lisaem, pi4-lisa-fixes branch)"
+step "4. LisaEm (wottle/lisaem, pi-fuji-media branch)"
 # ---------------------------------------------------------------------
 LISAEM_DIR=~/lisaem-fixes-src
 if [ -x "$LISAEM_DIR/bin/lisaem" ]; then
   skip "LisaEm (found $LISAEM_DIR/bin/lisaem)"
 else
   if [ ! -d "$LISAEM_DIR" ]; then
-    git clone --branch pi4-lisa-fixes https://github.com/wottle/lisaem.git "$LISAEM_DIR"
+    git clone --branch pi-fuji-media https://github.com/wottle/lisaem.git "$LISAEM_DIR"
   fi
   ( cd "$LISAEM_DIR" && PATH="$WX_PREFIX/bin:$PATH" ./build.sh clean build )
 fi
@@ -301,9 +308,13 @@ step "8.5. Emulator config templates (LisaEm, Basilisk II, Previous)"
 # (step 1 of the final summary) - this only writes the *settings*, never
 # ROM/disk content, which this project has never redistributed.
 #
-# LisaEm's serialnumber/PRAM are deliberately left at its own built-in
-# defaults here (a blank/never-used hardware identity) rather than any
-# specific value - correct for a freshly-installed Lisa OS, but if you're
+# Serial port B is set to FujiNet (the emulated network adapter that Lisa
+# Store and the Lisa's web tools talk to). LisaEm's serialnumber is all
+# zeros on purpose: many diskettes are stamped with a serial number and
+# pop up "serialized for a different Lisa" on any other one (see
+# docs/lisa-store-setup.md). The serialnumber/PRAM are otherwise left at
+# LisaEm's own built-in defaults (a blank/never-used hardware identity)
+# rather than any specific value - correct for a freshly-installed Lisa OS, but if you're
 # instead reusing an *already-established* disk image (one that's booted
 # successfully elsewhere before), it may reject this identity with
 # "Error 10738" - see docs/software-setup.md §1 for the fix (copying the
@@ -360,7 +371,7 @@ connecta=
 xon=1
 parama=
 [serialb]
-connectb=
+connectb=FujiNet
 xon=1
 paramb=
 [cardslot1]
