@@ -161,7 +161,13 @@ def _open_fullscreen() -> pygame.Surface:
 def main(store: AutoStart | None = None) -> None:
     if store is None:
         store = AutoStart.default()
-    pygame.init()
+    # Not pygame.init(): that also opens the sound device, and the picker
+    # never plays anything. With ALSA pointed at the HDMI output (a device
+    # with a single subdevice that cannot be shared), the picker held it open
+    # for as long as it ran, so every emulator's own audio open failed with
+    # "Device or resource busy" (seen with GSplus, 2026-11-29).
+    pygame.display.init()
+    pygame.font.init()
     pygame.mouse.set_visible(True)
     cursor.set_cursor()
     # With no window manager to broker input focus, X11's default focus
