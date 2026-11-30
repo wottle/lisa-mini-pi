@@ -1,0 +1,42 @@
+# /etc/asound.conf, installed by scripts/provision.sh (step 10.5), which picks
+# the sound card from whichever HDMI port has a display on it (vc4hdmi0 is
+# HDMI-A-1, vc4hdmi1 is HDMI-A-2).
+#
+# Default output: HDMI audio through the LCD controller board. The speaker
+# in the Happy Pi build is mono, so both source channels are mixed and sent to
+# both outputs.
+#
+# Why the route/chmap layer: the HDMI device only takes IEC958_SUBFRAME_LE
+# (so a plug converts formats) and reports its channel map as "FL FL". SDL3
+# programs (GSplus) reject a map with a duplicate position and then fail to
+# open audio at all; the route plugin below reports "FL FR" instead. SDL2
+# programs never checked the map. The map must be written as a quoted string.
+#
+# The device has a single subdevice and dmix cannot use it, so only one
+# program can have it open at a time. The launcher picker therefore must not
+# open audio (it uses pygame.display.init(), not pygame.init()).
+pcm.hdmi_hw {
+    type plug
+    slave.pcm "hw:@HDMI_CARD@,0"
+}
+pcm.hdmi_mono_chmap {
+    type route
+    slave {
+        pcm "hdmi_hw"
+        format S16_LE
+        channels 2
+    }
+    ttable.0.0 0.5
+    ttable.0.1 0.5
+    ttable.1.0 0.5
+    ttable.1.1 0.5
+    chmap [ "FL FR" ]
+}
+pcm.!default {
+    type plug
+    slave.pcm "hdmi_mono_chmap"
+}
+ctl.!default {
+    type hw
+    card @HDMI_CARD@
+}

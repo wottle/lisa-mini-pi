@@ -36,6 +36,12 @@
 #   ./provision.sh --skip-boot-splash
 #                                   # skip the custom boot splash/rainbow
 #                                   # screen changes (cosmetic only)
+#   ./provision.sh --skip-audio     # don't write /etc/asound.conf (the
+#                                   # HDMI audio default, step 10.5). Use
+#                                   # this if your audio isn't the LCD
+#                                   # controller board's HDMI output.
+#                                   # HDMI_AUDIO_CARD=vc4hdmi0 overrides the
+#                                   # card chosen from the connected port.
 #
 # Safe to re-run: every step checks for existing work first and skips
 # it, so an interrupted run (or a deliberate second pass after fixing
@@ -48,6 +54,12 @@
 # command (installed in step 1), so wx needs no web-request support. An existing ~/lisaem-fixes-src is left alone; see
 # docs/lisa-store-setup.md to switch an older install over.
 #
+# LisaEm's floppy and power-switch sounds use wxSound, which only has an
+# audio backend if wxWidgets is built with SDL (--with-sdl, needs
+# libsdl1.2-dev from step 1). Without it wxSound falls back to /dev/dsp,
+# which does not exist on this OS, and LisaEm is silent. An existing wx or
+# LisaEm built without SDL is rebuilt (slow: wx takes a long while on a Pi).
+#
 # Version pins (wxWidgets 3.2.1, Previous 4.4-0wmlive1, LinApple
 # v3.0-beta-3) match what docs/software-setup.md documents as
 # known-working as of 2026-09-25 - like the docs themselves, these will
@@ -59,12 +71,14 @@ SKIP_NEXT=0
 SKIP_APPLE2=0
 SKIP_BOOT_SPLASH=0
 SKIP_GS=0
+SKIP_AUDIO=0
 for arg in "$@"; do
   case "$arg" in
     --skip-next) SKIP_NEXT=1 ;;
     --skip-apple2) SKIP_APPLE2=1 ;;
     --skip-boot-splash) SKIP_BOOT_SPLASH=1 ;;
     --skip-gs) SKIP_GS=1 ;;
+    --skip-audio) SKIP_AUDIO=1 ;;
     -h|--help)
       grep '^#' "$0" | sed 's/^#//'
       exit 0
@@ -104,7 +118,7 @@ sudo apt install -y \
   python3-pip python3-venv python3-pygame python3-pil \
   basilisk2 \
   openbox xserver-xorg xinit x11-xserver-utils libx11-dev x11-utils \
-  libgtk-3-dev \
+  libgtk-3-dev libsdl1.2-dev \
   gpiod xdotool xterm wmctrl xbindkeys
 
 # ---------------------------------------------------------------------
@@ -120,9 +134,15 @@ step "3. wxWidgets 3.2.1 (GTK), needed by LisaEm"
 # for a single fixed version/target rather than its multi-version loop -
 # this project's SETUP.md had never actually captured this before.
 WX_PREFIX=/usr/local/wx3.2.1-gtk
-if [ -x "$WX_PREFIX/bin/wx-config" ]; then
-  skip "wxWidgets 3.2.1 (found $WX_PREFIX/bin/wx-config)"
+# True when the installed wx was configured with SDL (wxSound's audio backend).
+wx_has_sdl() { grep -qs 'define wxUSE_LIBSDL 1' "$WX_PREFIX"/lib/wx/include/*/wx/setup.h; }
+if [ -x "$WX_PREFIX/bin/wx-config" ] && wx_has_sdl; then
+  skip "wxWidgets 3.2.1 with SDL (found $WX_PREFIX/bin/wx-config)"
 else
+  if [ -x "$WX_PREFIX/bin/wx-config" ]; then
+    echo "    installed wxWidgets was built without SDL (LisaEm would be silent):"
+    echo "    rebuilding it with --with-sdl. This takes a while."
+  fi
   mkdir -p ~/wx-build
   cd ~/wx-build
   if [ ! -d wxWidgets-3.2.1 ]; then
@@ -138,6 +158,7 @@ else
     --with-gtk --enable-unicode --disable-debug --disable-shared \
     --without-expat --disable-richtext \
     --with-libpng=builtin --with-libjpeg=builtin --with-libtiff=builtin --with-libxpm=builtin \
+    --with-sdl \
     --prefix="$WX_PREFIX"
   make -j"$(nproc)"
   sudo make install
@@ -148,9 +169,12 @@ export PATH="$WX_PREFIX/bin:$PATH"
 step "4. LisaEm (wottle/lisaem, pi-fuji-media branch)"
 # ---------------------------------------------------------------------
 LISAEM_DIR=~/lisaem-fixes-src
-if [ -x "$LISAEM_DIR/bin/lisaem" ]; then
-  skip "LisaEm (found $LISAEM_DIR/bin/lisaem)"
+if [ -x "$LISAEM_DIR/bin/lisaem" ] && ldd "$LISAEM_DIR/bin/lisaem" 2>/dev/null | grep -q libSDL2; then
+  skip "LisaEm with SDL audio (found $LISAEM_DIR/bin/lisaem)"
 else
+  if [ -x "$LISAEM_DIR/bin/lisaem" ]; then
+    echo "    existing LisaEm does not link SDL (silent); rebuilding against the SDL wxWidgets."
+  fi
   if [ ! -d "$LISAEM_DIR" ]; then
     git clone --branch pi-fuji-media https://github.com/wottle/lisaem.git "$LISAEM_DIR"
   fi
@@ -508,6 +532,53 @@ sudo systemctl disable --now lightdm 2>/dev/null || true
 sudo systemctl enable --now launcher.service launcher-watchdog.timer
 
 # ---------------------------------------------------------------------
+if [ "$SKIP_AUDIO" -eq 0 ]; then
+step "10.5. Audio default: HDMI output via the LCD controller board"
+# ---------------------------------------------------------------------
+# Writes /etc/asound.conf so every program (the emulators, which run as the
+# kiosk user) sends sound to the HDMI port the LCD controller board is on,
+# mixed down to mono for the case's speaker. See docs/software-setup.md §10
+# for why it has the route/chmap layer. Not touched if /etc/asound.conf
+# already exists and differs (it may be yours); the script says so instead.
+HDMI_CARD="${HDMI_AUDIO_CARD:-}"
+if [ -z "$HDMI_CARD" ]; then
+  # HDMI-A-1 is card vc4hdmi0 and HDMI-A-2 is vc4hdmi1.
+  for st in /sys/class/drm/card*-HDMI-A-[12]/status; do
+    [ -r "$st" ] && [ "$(cat "$st")" = "connected" ] || continue
+    n="${st##*HDMI-A-}"; n="${n%%/*}"
+    HDMI_CARD="vc4hdmi$((n - 1))"
+    break
+  done
+  if [ -z "$HDMI_CARD" ]; then
+    HDMI_CARD=vc4hdmi1
+    echo "    no connected HDMI port found; assuming $HDMI_CARD (HDMI-A-2, as in the"
+    echo "    project's build). Set HDMI_AUDIO_CARD=vc4hdmi0 to override."
+  fi
+fi
+if [ ! -e "/proc/asound/$HDMI_CARD" ]; then
+  echo "    sound card '$HDMI_CARD' not found (see 'aplay -l'); not writing /etc/asound.conf." >&2
+  echo "    Re-run with HDMI_AUDIO_CARD=<card id>, or --skip-audio." >&2
+else
+  ASOUND_NEW="$(mktemp)"
+  sed "s/@HDMI_CARD@/$HDMI_CARD/g" "$SYSTEM_DIR/asound.conf.in" > "$ASOUND_NEW"
+  if [ ! -e /etc/asound.conf ]; then
+    sudo install -m 644 "$ASOUND_NEW" /etc/asound.conf
+    echo "    wrote /etc/asound.conf (default output: $HDMI_CARD)"
+  elif cmp -s "$ASOUND_NEW" /etc/asound.conf; then
+    skip "/etc/asound.conf (already the HDMI default for $HDMI_CARD)"
+  else
+    echo "    /etc/asound.conf already exists and differs; leaving it alone."
+    echo "    The version this project uses is $SYSTEM_DIR/asound.conf.in"
+    echo "    (replace @HDMI_CARD@ with $HDMI_CARD); compare with:"
+    echo "      diff /etc/asound.conf <(sed 's/@HDMI_CARD@/$HDMI_CARD/g' $SYSTEM_DIR/asound.conf.in)"
+  fi
+  rm -f "$ASOUND_NEW"
+fi
+else
+  step "10.5. Audio default - skipped (--skip-audio)"
+fi
+
+# ---------------------------------------------------------------------
 if [ "$SKIP_BOOT_SPLASH" -eq 0 ]; then
 step "11. Custom boot splash + disabling the rainbow firmware screen"
 # ---------------------------------------------------------------------
@@ -574,5 +645,12 @@ cat <<EOF
      pin 14); 3.3V (pin 1 or 17) -> resistor -> switch -> GPIO17 (pin 11).
 
   3. Reboot, and confirm it boots straight into the picker.
+
+  4. Sound: the default output is the HDMI port the LCD controller is on
+     (step 10.5); plug the speaker into the controller board's headphone
+     port. Sound plays in LisaEm, Basilisk II, Previous, LinApple and
+     GSplus. Mini vMac has none (its build has sound compiled out). The
+     picker must not open audio: only one program can use the HDMI device
+     at a time (docs/software-setup.md §10).
 
 EOF

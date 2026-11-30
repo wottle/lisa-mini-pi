@@ -789,8 +789,17 @@ at boot get the same default. ALSA reads the file each time a program opens a
 sound device, so only programs already running need relaunching. Check it with
 `speaker-test -D default -c 2 -t sine -l 1` (it should name the channels Front
 Left and Front Right). HDMI has no volume control on the Pi side, so volume is
-set on the panel board or inside the guest. `provision.sh` does not install
-`/etc/asound.conf` yet.
+set on the panel board or inside the guest.
+
+`provision.sh` installs this file (step 10.5) from
+`software/lisa-pi-launcher/system/asound.conf.in`, choosing `vc4hdmi0` or
+`vc4hdmi1` from whichever HDMI port has a display connected (it falls back to
+`vc4hdmi1`, `HDMI_AUDIO_CARD=` overrides it). It will not replace an existing
+`/etc/asound.conf` that differs: it prints how to compare instead. Use
+`--skip-audio` if your sound is not the LCD controller board's HDMI output. The
+script's audio step has been syntax-checked and its card detection tried
+against a fake sysfs tree, but I have not yet run `provision.sh` end to end
+with it on a fresh Pi.
 
 Three properties of the HDMI device shaped that file:
 
@@ -828,7 +837,9 @@ played with `wxSound` (it does not emulate Lisa speaker audio). The wxWidgets
 3.2.1 built earlier was configured without SDL (`wxUSE_LIBSDL 0`), so `wxSound`
 fell back to its OSS backend and opened `/dev/dsp`, which does not exist on
 this Pi (no OSS emulation; `alsa-oss` is not in the repository). The fix is to
-build wxWidgets with its SDL backend:
+build wxWidgets with its SDL backend. `provision.sh` now does this (it installs
+`libsdl1.2-dev`, passes `--with-sdl`, and rebuilds an existing wx or LisaEm that
+was built without SDL); by hand, on the Pi where I did it:
 
 ```
 sudo apt install -y libsdl1.2-dev     # on Debian 13 this wraps SDL2 (sdl12-compat)
