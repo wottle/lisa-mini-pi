@@ -541,7 +541,8 @@ downloads release v1.38.0, checks it against a pinned SHA-256 and unpacks it
 into `~/gsplus`. I ran that build as it comes, with no compiling. I did not
 build it from source.
 
-**Files you supply** (never redistributed here), at the paths
+**Files you supply** (never redistributed here; see the ROM check under
+"Sound" below if the screen shows only `@` characters), at the paths
 `config.json` passes to it:
 
 - `~/ROM.01`: an Apple IIgs ROM 01 (128 KB). GSplus also accepts a 256 KB
@@ -577,8 +578,20 @@ ROM 01 and a 32 MB GS/OS 6 hard-drive image boot to the Finder at
 emulation capacity against its 16 MHz limit (the real IIgs runs at 2.8 MHz).
 The mouse and keyboard work.
 
-**What I did not test:** a Pi 4 (the speed there is unmeasured), a ROM 03,
-sound (I have no speaker fitted), joysticks, and the physical power button.
+**Sound (Pi 4, 2026-11-29):** GSplus plays through the HDMI audio path in
+§10; the author confirmed it has audio. A first run showed only a screen
+of `@` characters until the ROM was replaced: one ROM 01 dump had its last
+12 bytes (the CPU vector table, including the reset vector) zeroed, so the
+emulated CPU jumped to address 0 and never drew anything. GSplus printed no
+error about it. A good ROM 01 ends with `62 fa 74 c0` (reset vector $FA62 and
+IRQ vector $C074); `tail -c 16 ~/ROM.01 | od -An -tx1` shows it. With a good
+128 KB ROM 01 and a 32 MB `/GSHARDDRIVE` ProDOS-order image (`.hdv`, 65,535
+blocks), it boots to the GS/OS Finder. A `.po` image also loads; the
+`Live.Install.po` from the System 6.0.4 download is the installer, not a
+ready desktop.
+
+**What I did not test:** a ROM 03 on the Pi, joysticks, and the physical
+power button.
 
 **Standard input.** GSplus has a debugger console whose thread reads standard
 input, and `launcher.service` gives its children a terminal as standard
@@ -727,3 +740,114 @@ usable would need a Mini vMac rebuild with `-mf 4` (not done). A LisaEm
 patch that clamps the pointer to the picture edge and centres from the
 client area was made for the 1024x768 case (see the table above); it was
 not tested at native.
+
+## 10. Audio (HDMI audio through the LCD controller board)
+
+Findings from 2026-11-29 on the Pi 4 build (hostname `pilisa2`, Raspberry Pi
+OS / Debian 13, kernel 6.18). The Pi runs plain ALSA: no PulseAudio, no
+PipeWire. Its sound cards are two HDMI outputs (`vc4hdmi0`, `vc4hdmi1`) and the
+3.5 mm headphone jack (`Headphones`, card 2). The LCD controller board is on
+`HDMI-A-2`, which is `vc4hdmi1`; its EDID advertises stereo LPCM at 32, 44.1 and
+48 kHz (`/proc/asound/card1/eld#0`). A mono speaker is plugged into the
+board's headphone port. The author judged the HDMI path "good" after first
+trying the Pi's own headphone jack (a PWM output, right channel only).
+
+**Default output.** `/etc/asound.conf` makes HDMI audio on `vc4hdmi1` the
+system default and mixes both source channels into both outputs, because the
+speaker is mono:
+
+```
+pcm.hdmi_hw {
+    type plug
+    slave.pcm "hw:vc4hdmi1,0"
+}
+pcm.hdmi_mono_chmap {
+    type route
+    slave {
+        pcm "hdmi_hw"
+        format S16_LE
+        channels 2
+    }
+    ttable.0.0 0.5
+    ttable.0.1 0.5
+    ttable.1.0 0.5
+    ttable.1.1 0.5
+    chmap [ "FL FR" ]
+}
+pcm.!default {
+    type plug
+    slave.pcm "hdmi_mono_chmap"
+}
+ctl.!default {
+    type hw
+    card vc4hdmi1
+}
+```
+
+It is system-wide on purpose, so the kiosk session and anything else started
+at boot get the same default. ALSA reads the file each time a program opens a
+sound device, so only programs already running need relaunching. Check it with
+`speaker-test -D default -c 2 -t sine -l 1` (it should name the channels Front
+Left and Front Right). HDMI has no volume control on the Pi side, so volume is
+set on the panel board or inside the guest. `provision.sh` does not install
+`/etc/asound.conf` yet.
+
+Three properties of the HDMI device shaped that file:
+
+- **One program at a time.** The device has a single subdevice, and `dmix`
+  cannot be used on it (it only accepts the format `IEC958_SUBFRAME_LE`, which
+  `dmix` does not support; opening it that way fails with "Invalid argument").
+  The first program to open it locks everyone else out ("Device or resource
+  busy"). The launcher picker did exactly that, because `pygame.init()` also
+  opens the sound device, so it held HDMI audio for as long as it ran and
+  every emulator's own open failed. `launcher.py` now calls
+  `pygame.display.init()` and `pygame.font.init()` instead. This was hidden
+  while the headphone jack was the default (that card has 8 subdevices and
+  shares), and only appeared when the picker was restarted under the HDMI
+  default. Anything new that opens audio in the picker would bring it back.
+- **The channel map.** The device reports its channel map as `FL FL`. SDL3
+  programs (GSplus) reject a map with a duplicate position and then fail to
+  open audio ("Couldn't configure targetting any SDL supported channel
+  number"); SDL2 programs never check it. The `route` layer with `chmap`
+  reports `FL FR` instead. The map has to be written as a quoted string
+  (`[ "FL FR" ]`): `[ FL FR ]` was read as two one-channel maps and
+  `[ [ FL FR ] ]` failed to open.
+- **Format.** A `plug` in front of the hardware converts to
+  `IEC958_SUBFRAME_LE`; `route` itself needs a linear format, hence the
+  `format S16_LE` slave.
+
+**Results (author's report, 2026-11-29):** sound works in Basilisk II (Mac OS 7),
+LinApple (Apple II), Previous (NeXTSTEP), LisaEm and GSplus, all through that
+default. Basilisk II, LinApple and LisaEm were re-checked after the
+route-based config above; Previous was confirmed earlier, under the
+headphone-jack default, and has not been re-tested since. Mini vMac (Mac
+OS 6) has none (below).
+
+**LisaEm.** The audio it has is the floppy and power-switch click sounds,
+played with `wxSound` (it does not emulate Lisa speaker audio). The wxWidgets
+3.2.1 built earlier was configured without SDL (`wxUSE_LIBSDL 0`), so `wxSound`
+fell back to its OSS backend and opened `/dev/dsp`, which does not exist on
+this Pi (no OSS emulation; `alsa-oss` is not in the repository). The fix is to
+build wxWidgets with its SDL backend:
+
+```
+sudo apt install -y libsdl1.2-dev     # on Debian 13 this wraps SDL2 (sdl12-compat)
+cd ~/wx-build/wxWidgets-3.2.1 && mkdir build-gtk-sdl && cd build-gtk-sdl
+../configure --with-gtk --enable-unicode --disable-debug --disable-shared \
+  --without-expat --disable-richtext --with-libpng=builtin \
+  --with-libjpeg=builtin --with-libtiff=builtin --with-libxpm=builtin \
+  --with-sdl --prefix=/usr/local/wx3.2.1-gtk-sdl
+make -j4                               # same flags as the earlier build, plus --with-sdl
+```
+
+Then relink LisaEm against it with that build's own `wx-config` first on the
+`PATH` (nothing is installed into `/usr/local`):
+`PATH=<dir holding build-gtk-sdl/wx-config>:$PATH ./build.sh clean build`
+(225 s). The new binary links `libSDL2` and `libasound`; the old one linked
+neither. Check `wx-config --libs` shows `-lSDL2`. The previous binary was kept
+at `~/lisaem-backup-20261129-presound/lisaem`.
+
+**Mini vMac.** No sound: this build was compiled with sound off
+(`MySoundEnabled 0` in `~/minivmac-erich/cfg`), and the binary has no audio code
+in it (it links only X11). A rebuild with sound enabled would be needed; I have
+not tried it. Not a priority.
