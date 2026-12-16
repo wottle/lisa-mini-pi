@@ -220,8 +220,8 @@ measured 2026-11-21; see SETUP.md §4). **No GPIO power
 
 - **Aurora68 card:** nothing about it has run on a Pi yet. To confirm: that a
   Pi 3 honours `0 tryboot`, that `os_prefix` covers cmdline/initramfs/DTB,
-  and that the polkit rule's `set-reboot-parameter` is the action the restart
-  needs. The Pi 4 waits on Aurora68's own Pi 4 USB and SD card work; the Pi 5
+  and that the polkit rule's `set-reboot-parameter` (confirmed to exist on
+  trixie, systemd 257) is enough for a restart from the kiosk. The Pi 4 waits on Aurora68's own Pi 4 USB and SD card work; the Pi 5
   is unsupported (the card stays hidden on both).
 
 - Basilisk II's DGA fullscreen mode was reinstated after the process-group

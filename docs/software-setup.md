@@ -967,9 +967,12 @@ describes it for the Pi 4 and 5 bootloader and does not say); that
 `tryboot.txt` needs explicit `kernel=aurora68/kernel8.img` and so on); that
 Aurora68 runs under Raspberry Pi OS's newer firmware; and that the kiosk user
 may restart with an argument. For that last one `system/10-lisa-launcher-power.rules`
-also allows `org.freedesktop.login1.set-reboot-parameter`, my reading of what
-`systemctl reboot --reboot-argument` asks for. If the restart is still
-refused, check `pkaction` on the Pi.
+also allows `org.freedesktop.login1.set-reboot-parameter`. On a Pi 4 running
+trixie (systemd 257, 2026-12-16) `pkaction` shows that action exists ("Set the
+reboot reason in the kernel") and needs authentication unless the session is
+active, so the rule is needed; I have not yet tried a restart with an argument
+from the kiosk. If it is still refused, a root helper with a sudoers entry is
+the fallback.
 
 ### If it does not come back
 
