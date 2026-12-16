@@ -60,8 +60,9 @@ import session
 import theme
 import x11focus
 from bitmap_font import CHAR_WIDTH  # noqa: F401 (documents the font dependency)
-from config import load_config
+from config import available, load_config
 from rendering import (
+    RESTART_PREFIX,
     ItemVisual,
     confirmation_hit_test,
     draw_checkerboard_cached,
@@ -90,6 +91,10 @@ _REPAINT_EVENTS = tuple(
         "WINDOWMAXIMIZED", "WINDOWFOCUSGAINED", "WINDOWENTER",
     ) if hasattr(pygame, name)
 )
+
+
+# How long the screen stays black after a restart command has been accepted.
+_RESTART_GRACE_MS = 60_000
 
 
 def _load_icon(path: str) -> pygame.Surface:
@@ -140,13 +145,14 @@ def _draw_confirmation(
     items: list[ItemVisual],
     action: str,
     hovered: str | None,
+    names: dict[str, str] | None = None,
 ) -> None:
     # The picker stays visible underneath the dialog (matches how a modal
     # dialog normally sits over its parent window) rather than blanking
     # the screen.
     draw_checkerboard_cached(real_screen, theme.CHECKER_CELL_SIZE)
     render_frame(real_screen, header_text, items)
-    draw_confirmation_dialog(real_screen, action, hovered=hovered)
+    draw_confirmation_dialog(real_screen, action, hovered=hovered, names=names)
     pygame.display.flip()
 
 
@@ -182,7 +188,18 @@ def main(store: AutoStart | None = None) -> None:
     theme.apply_scale(*real_screen.get_size())
     clock = pygame.time.Clock()
 
-    systems = load_config("config.json")
+    # Entries with an only_if path (e.g. the Aurora68 card) appear only on a Pi
+    # where that file exists.
+    systems = available(load_config("config.json"))
+    names = {system.id: system.name for system in systems}
+    # A system whose command restarts the Pi cannot be the power-on system:
+    # every boot would restart into it. Only the others are eligible.
+    startable_ids = [system.id for system in systems if not system.restarts]
+    restart_ids = {system.id for system in systems if system.restarts}
+
+    def marked_id() -> str | None:
+        marked = store.get()
+        return None if marked in restart_ids else marked
 
     icons: dict[str, pygame.Surface] = {}
     for system in systems:
@@ -194,6 +211,20 @@ def main(store: AutoStart | None = None) -> None:
         """Runs whatever S/Q used to do immediately - now only reached
         after the user has confirmed the dialog. Returns False if the
         main loop should stop running (the Q/quit-to-desktop case)."""
+        nonlocal real_screen
+        if action.startswith(RESTART_PREFIX):
+            # A system whose command restarts the whole Pi (Aurora68). The
+            # command is run like any other; if it returns (refused, or the
+            # restart is still being queued) the picker shows again.
+            ids = [system.id for system in systems]
+            system_id = action[len(RESTART_PREFIX):]
+            if system_id not in ids:
+                return True
+            state.select_index(ids.index(system_id))
+            real_screen = _launch_selected(state, real_screen, icons, marked_id(),
+                                           header=f"RESTARTING INTO {state.selected.name}...",
+                                           restart=True)
+            return True
         if action == "shutdown":
             subprocess.run(["systemctl", "poweroff"])
             return True
@@ -202,7 +233,6 @@ def main(store: AutoStart | None = None) -> None:
         if session.desktop_installed():
             session.quit_to_desktop()
             return False
-        nonlocal real_screen
         real_screen = _launch_selected(state, real_screen, icons, auto_id,
                                        command=session.terminal_command(),
                                        header="STARTING TERMINAL...")
@@ -216,10 +246,10 @@ def main(store: AutoStart | None = None) -> None:
     gate = RedrawGate(refresh_seconds=1.0)
 
     # The system marked to start automatically (press A on a highlighted system).
-    auto_id = store.get()
+    auto_id = marked_id()
     # Power-on auto-start: once per boot only, so a restart of the launcher
     # later in the same boot shows the picker (see autostart.py).
-    start_now = store.startup([system.id for system in systems])
+    start_now = store.startup(startable_ids)
     if start_now is not None:
         state.select_index([system.id for system in systems].index(start_now))
         real_screen = _launch_selected(state, real_screen, icons, auto_id)
@@ -273,7 +303,11 @@ def main(store: AutoStart | None = None) -> None:
                 elif event.key == pygame.K_RIGHT:
                     state.move_selection(1)
                 elif event.key == pygame.K_RETURN:
-                    real_screen = _launch_selected(state, real_screen, icons, auto_id)
+                    if state.selected.restarts:
+                        state.request_confirmation(RESTART_PREFIX + state.selected.id)
+                        hovered_footer = None
+                    else:
+                        real_screen = _launch_selected(state, real_screen, icons, auto_id)
                     gate.invalidate()
                 elif event.key == pygame.K_s:
                     state.request_confirmation("shutdown")
@@ -288,7 +322,8 @@ def main(store: AutoStart | None = None) -> None:
                     state.request_confirmation("quit")
                     hovered_footer = None
                 elif event.key == pygame.K_a:
-                    auto_id = store.toggle(state.selected.id)
+                    store.toggle(state.selected.id, allowed=not state.selected.restarts)
+                    auto_id = marked_id()
             elif event.type == pygame.MOUSEMOTION:
                 # Hover selects, mirroring the arrow keys - so someone
                 # without a keyboard can see what they're about to pick
@@ -308,7 +343,11 @@ def main(store: AutoStart | None = None) -> None:
                     index = hit_test(_system_items_visual(state, icons, auto_id), event.pos)
                     if index is not None:
                         state.select_index(index)
-                        real_screen = _launch_selected(state, real_screen, icons, auto_id)
+                        if state.selected.restarts:
+                            state.request_confirmation(RESTART_PREFIX + state.selected.id)
+                            hovered_footer = None
+                        else:
+                            real_screen = _launch_selected(state, real_screen, icons, auto_id)
                         gate.invalidate()
 
         view_key = (
@@ -318,7 +357,7 @@ def main(store: AutoStart | None = None) -> None:
         if gate.should_draw(view_key):
             items = _system_items_visual(state, icons, auto_id)
             if state.phase == Phase.CONFIRMING:
-                _draw_confirmation(real_screen, state.header_text(), items, state.pending_action, hovered_confirm)
+                _draw_confirmation(real_screen, state.header_text(), items, state.pending_action, hovered_confirm, names)
             else:
                 _draw_frame(real_screen, state.header_text(), items, hovered_footer)
 
@@ -332,9 +371,12 @@ def _launch_selected(
     auto_id: str | None = None,
     command: list[str] | None = None,
     header: str | None = None,
+    restart: bool = False,
 ) -> pygame.Surface:
     """Run the highlighted system, or `command` (with its own `header`) if
-    given, with the picker stepping aside until it exits."""
+    given, with the picker stepping aside until it exits. With `restart`
+    (the command restarts the Pi) a non-zero exit means it refused, and is
+    shown as a failed launch; a zero exit just means the restart is queued."""
     state.start_selected()
 
     # Render and flip one STARTING-phase frame first, so the
@@ -386,7 +428,9 @@ def _launch_selected(
         # to its whole process group as part of its shutdown sequence -
         # which was killing this launcher process too, silently, with no
         # traceback, the instant the guest OS finished shutting down.
-        subprocess.run(command or state.selected.command, start_new_session=True)
+        result = subprocess.run(command or state.selected.command, start_new_session=True)
+        if restart and result.returncode != 0:
+            launch_failed = True
     except OSError:
         # Missing binary, permission denied, etc. Don't let a bad
         # `command` entry crash the whole kiosk process - under
@@ -412,6 +456,12 @@ def _launch_selected(
     if launch_failed:
         _draw_frame(real_screen, "LAUNCH FAILED", _system_items_visual(state, icons, auto_id))
         pygame.time.wait(1000)
+    elif restart:
+        # The restart is queued and the Pi is about to go down. Leave the
+        # screen black rather than flashing the picker back for the seconds
+        # it takes; if nothing happens within a minute, show the picker.
+        pygame.time.wait(_RESTART_GRACE_MS)
+        pygame.event.clear()
 
     return real_screen
 

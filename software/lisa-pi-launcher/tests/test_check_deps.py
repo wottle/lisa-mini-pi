@@ -130,3 +130,36 @@ def test_check_config_json_paths_expands_home(tmp_path, monkeypatch):
 
     assert any("[OK  ]" in r and str(tmp_path / "emu") in r for r in results)
     assert any("FAIL" in r and str(tmp_path / "nope") in r for r in results)
+
+
+def test_an_entry_hidden_by_only_if_is_skipped_not_failed(tmp_path):
+    # Catches: a Pi without Aurora68 logging FAIL lines for files the picker
+    # deliberately hides the card for.
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({
+        "systems": [{
+            "id": "aur", "name": "AUR", "subtitle": "T", "icon": "icons/does_not_exist.png",
+            "command": ["/no/such/script.sh"], "only_if": str(tmp_path / "kernel8.img"), "restarts": True,
+        }],
+    }))
+
+    results = check_deps._check_config_json_paths(str(config_path))
+
+    assert len(results) == 1 and results[0].startswith("[SKIP]")
+    assert not any("[FAIL]" in line for line in results)
+
+
+def test_an_entry_whose_only_if_file_exists_is_checked_as_usual(tmp_path):
+    # Catches: the skip also hiding real problems on a Pi that has Aurora68.
+    (tmp_path / "kernel8.img").write_text("x")
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({
+        "systems": [{
+            "id": "aur", "name": "AUR", "subtitle": "T", "icon": "icons/does_not_exist.png",
+            "command": ["/no/such/script.sh"], "only_if": str(tmp_path / "kernel8.img"),
+        }],
+    }))
+
+    results = check_deps._check_config_json_paths(str(config_path))
+
+    assert any(line.startswith("[FAIL]") and "script.sh" in line for line in results)

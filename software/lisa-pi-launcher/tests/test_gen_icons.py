@@ -7,6 +7,7 @@ from gen_icons import (
     draw_macintosh,
     draw_lisa,
     draw_next,
+    draw_aurora68,
     draw_apple2,
     draw_ibmpc,
     draw_diag_cpu,
@@ -17,7 +18,7 @@ from gen_icons import (
 )
 
 ALL_DRAWERS = [
-    draw_macintosh, draw_lisa, draw_next, draw_apple2, draw_ibmpc,
+    draw_macintosh, draw_lisa, draw_next, draw_aurora68, draw_apple2, draw_ibmpc,
     draw_diag_cpu, draw_diag_mem, draw_diag_io, draw_diag_expansion,
     draw_check,
 ]
@@ -47,7 +48,7 @@ def test_main_writes_all_icon_files(tmp_path, monkeypatch):
     gen_icons.main()
 
     expected_files = [
-        "macintosh.png", "lisa.png", "next.png", "apple2.png", "ibmpc.png",
+        "macintosh.png", "lisa.png", "next.png", "aurora68.png", "apple2.png", "ibmpc.png",
         "diag_cpu.png", "diag_mem.png", "diag_io.png", "diag_expansion.png",
     ]
     for filename in expected_files:

@@ -19,6 +19,12 @@ polkit.addRule(function(action, subject) {
         "org.freedesktop.login1.power-off-multiple-sessions",
         "org.freedesktop.login1.reboot",
         "org.freedesktop.login1.reboot-multiple-sessions",
+        // The AURORA68 card restarts with an argument ("0 tryboot", see
+        // aurora68-boot.sh). systemctl first asks logind to set that reboot
+        // parameter, which is its own action. NOT YET CONFIRMED on a Pi
+        // (2026-12-16): if the restart is still refused, check pkaction for
+        // the actual id, or use a root helper with a sudoers entry instead.
+        "org.freedesktop.login1.set-reboot-parameter",
     ];
     if (actions.indexOf(action.id) !== -1 && subject.user === "wottle") {
         return polkit.Result.YES;

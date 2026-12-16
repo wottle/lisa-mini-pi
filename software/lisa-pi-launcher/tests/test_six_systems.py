@@ -80,6 +80,22 @@ def test_the_sixth_card_can_be_clicked():
     assert hit_test(its, cards[0].center) == 0
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_seven_systems_fit_on_the_screen_with_the_footer(size):
+    # Catches: the Aurora68 card (seventh, on a Pi that has it) pushing
+    # anything off the screen. Seven wraps onto the same two rows as six.
+    with scaled(*size):
+        its = items(7)
+        screen = pygame.Rect(0, 0, theme.SCREEN_WIDTH, theme.SCREEN_HEIGHT)
+        cards = item_layout(its)
+        assert len(cards) == 7
+        for card in cards:
+            assert screen.contains(card)
+        for button in footer_layout(its).values():
+            assert screen.contains(button)
+        assert hit_test(its, cards[6].center) == 6
+
+
 def test_a_six_system_frame_draws_without_error():
     # Catches: a crash drawing the two-row layout.
     screen = pygame.Surface((theme.SCREEN_WIDTH, theme.SCREEN_HEIGHT))

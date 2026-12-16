@@ -15,12 +15,22 @@ SYSTEMS = load_config(str(LAUNCHER_DIR / "config.json"))
 IN_REPO = "lisa-mini-pi/software/lisa-pi-launcher/"
 
 
-def test_the_launcher_lists_six_systems_with_unique_ids():
+def test_the_launcher_lists_seven_systems_with_unique_ids():
     # Catches: a system missing from the picker, or two sharing an id (the
     # auto-start mark is stored by id).
     ids = [s.id for s in SYSTEMS]
-    assert ids == ["lisa", "macintosh6", "macintosh", "next", "apple2", "apple2gs"]
+    assert ids == ["lisa", "lisa-aurora68", "macintosh6", "macintosh", "next", "apple2", "apple2gs"]
     assert len(set(ids)) == len(ids)
+
+
+def test_the_aurora68_entry_is_hidden_until_installed_and_asks_before_restarting():
+    # Catches: the card showing on a Pi where Aurora68 is not installed (a
+    # Pi 5, or a Pi 4 before its support lands), or a stray Enter restarting
+    # the Pi with no confirmation, or the card becoming the auto-start system.
+    entry = next(s for s in SYSTEMS if s.id == "lisa-aurora68")
+    assert entry.only_if == "/boot/firmware/aurora68/kernel8.img"
+    assert entry.restarts is True
+    assert entry.command[0].endswith("/lisa-mini-pi/software/lisa-pi-launcher/aurora68-boot.sh")
 
 
 @pytest.mark.parametrize("system", SYSTEMS, ids=lambda s: s.id)
