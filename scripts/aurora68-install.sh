@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# aurora68-install.sh - puts Aurora68's bare-metal Lisa mode on a Raspberry Pi OS
+# boot partition so the picker's AURORA68 card can restart the Pi into it.
+# provision.sh runs this for its --aurora68-card flag (check first, at the start
+# of the run; install at step 11.5). It can also be run on its own:
+#
+#   scripts/aurora68-install.sh check   DIR   # board and folder look right?
+#   scripts/aurora68-install.sh install DIR   # do it (safe to re-run)
+#
+# DIR is the folder Aurora68's tools/lisa/mkcard.sh made, or an unpacked release.
+#
+# HOW IT WORKS. Aurora68 is not an emulator on top of Linux: it is a whole
+# kernel the Pi's firmware starts instead of Linux, for ONE boot, when the
+# picker's card restarts the Pi with "0 tryboot" (aurora68-boot.sh).
+#   /boot/firmware/aurora68/   its kernel8.img, cmdline.txt, aurora68.cpio, a
+#                              copy of this board's DTB, the read-mes, licences
+#   /boot/firmware/tryboot.txt Aurora68's config.txt plus os_prefix=aurora68/;
+#                              the firmware reads it instead of config.txt for
+#                              that one boot. The ordinary config.txt is never
+#                              touched, so any other restart or a power cycle
+#                              comes back to Linux.
+#   /boot/firmware/            its data (the Lisa ROMs, the ProFile, clock
+#                              files): Aurora68's card code only looks in the
+#                              ROOT of the first FAT partition. None of its
+#                              names clash with Raspberry Pi OS's.
+#
+# NEVER run Aurora68's get-firmware.sh here and never copy the card folder's
+# own firmware files: that would replace the firmware Linux boots with. This
+# script copies none of them.
+#
+# NOT YET CONFIRMED ON A PI (2026-12-16): that a Pi 3 honours "0 tryboot" and
+# that os_prefix covers cmdline.txt, the initramfs and the DTB (the plan's
+# Step 0). If Step 0 shows it does not, this layout changes.
+#
+# Overrides for tests: AURORA68_BOOT (default /boot/firmware), AURORA68_MODEL_FILE
+# (default /proc/device-tree/model), SUDO (default sudo; empty to run unprivileged).
+set -euo pipefail
+
+BOOT="${AURORA68_BOOT:-/boot/firmware}"
+MODEL_FILE="${AURORA68_MODEL_FILE:-/proc/device-tree/model}"
+SUDO="${SUDO-sudo}"
+A_DIR="$BOOT/aurora68"
+
+skip() { echo "    already done, skipping: $*"; }
+die() { echo "aurora68-install: $*" >&2; exit 1; }
+
+[ $# -eq 2 ] || die "usage: $0 check|install DIR"
+MODE="$1"; CARD="$2"
+case "$MODE" in check|install) ;; *) die "usage: $0 check|install DIR" ;; esac
+
+# Boards Aurora68's Lisa mode runs on, each with its own device tree file. The
+# Pi 4B joins once Aurora68's Pi 4 USB and SD card work is merged (until then it
+# cannot read the card or the USB-A ports); the Pi 5 has no Aurora68 support.
+MODEL="$(tr -d '\0' < "$MODEL_FILE" 2>/dev/null || true)"
+case "$MODEL" in
+  "Raspberry Pi 3 Model B Plus"*) DTB=bcm2710-rpi-3-b-plus.dtb ;;
+  "Raspberry Pi 3 Model A Plus"*) DTB=bcm2710-rpi-3-a-plus.dtb ;;
+  "Raspberry Pi 3 Model B"*) DTB=bcm2710-rpi-3-b.dtb ;;
+  *) die "this board (${MODEL:-unknown}) is not supported by Aurora68 yet. Supported: Raspberry Pi 3 Model B, B+ and A+. Run again without --aurora68-card." ;;
+esac
+
+for f in kernel8.img cmdline.txt config.txt aurora68.cpio; do
+  [ -f "$CARD/$f" ] || die "$CARD/$f not found. Give the folder Aurora68's tools/lisa/mkcard.sh made."
+done
+for f in config.txt cmdline.txt "$DTB"; do
+  [ -f "$BOOT/$f" ] || die "$BOOT/$f not found, so this is not a Raspberry Pi OS boot partition."
+done
+
+if [ "$MODE" = check ]; then
+  echo "    Aurora68: $MODEL is supported; $CARD looks complete."
+  exit 0
+fi
+
+$SUDO mkdir -p "$A_DIR/backup"
+
+# A copy of the two files a bad write to this partition could damage, taken once.
+for f in config.txt cmdline.txt; do
+  if $SUDO test -f "$A_DIR/backup/$f"; then skip "backup of $f"; else $SUDO cp "$BOOT/$f" "$A_DIR/backup/$f"; fi
+done
+
+copy_if_different() {  # copy_if_different <src> <dest>
+  if $SUDO test -f "$2" && $SUDO cmp -s "$1" "$2"; then skip "$(basename "$2") (unchanged)"; else $SUDO cp "$1" "$2"; fi
+}
+copy_if_different "$CARD/kernel8.img" "$A_DIR/kernel8.img"
+copy_if_different "$CARD/aurora68.cpio" "$A_DIR/aurora68.cpio"
+copy_if_different "$BOOT/$DTB" "$A_DIR/$DTB"
+for f in READ-ME-FIRST.txt READ-MORE-MEMORY-FIRST.txt; do
+  if [ -f "$CARD/$f" ]; then copy_if_different "$CARD/$f" "$A_DIR/$f"; fi
+done
+if [ -d "$CARD/LICENSES" ]; then
+  $SUDO mkdir -p "$A_DIR/LICENSES"
+  for f in "$CARD"/LICENSES/*; do copy_if_different "$f" "$A_DIR/LICENSES/$(basename "$f")"; done
+fi
+
+# cmdline.txt is copied only the first time, so edits made to it later survive a
+# re-run. lisa.off=restart makes Aurora68 restart the Pi back into Linux when
+# Lisa OS turns itself off (an option added in Aurora68's lisa-linux-return work;
+# until a kernel with it is on the card the word is simply not used).
+if $SUDO test -f "$A_DIR/cmdline.txt"; then skip "aurora68/cmdline.txt (kept as it is)"; else $SUDO cp "$CARD/cmdline.txt" "$A_DIR/cmdline.txt"; fi
+if $SUDO grep -q 'lisa.off=' "$A_DIR/cmdline.txt"; then
+  skip "lisa.off= (already in aurora68/cmdline.txt)"
+else
+  $SUDO sed -i.bak '1s/[[:space:]]*$/ lisa.off=restart/' "$A_DIR/cmdline.txt"
+  $SUDO rm -f "$A_DIR/cmdline.txt.bak"
+fi
+
+# The empty ProFile goes in the root only if there is none there already.
+if [ -f "$CARD/lisa-profile.dc42" ]; then
+  if $SUDO test -e "$BOOT/lisa-profile.dc42"; then skip "lisa-profile.dc42 (one is there already)"; else $SUDO cp "$CARD/lisa-profile.dc42" "$BOOT/lisa-profile.dc42"; fi
+fi
+
+# tryboot.txt: the card folder's config.txt plus os_prefix=aurora68/. A
+# tryboot.txt this script did not write is left alone.
+TRYBOOT="$BOOT/tryboot.txt"
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+{ echo "# written by aurora68-install.sh: Aurora68's config.txt, read for one boot only"
+  echo "os_prefix=aurora68/"
+  cat "$CARD/config.txt"; } > "$TMP"
+if $SUDO test -f "$TRYBOOT" && ! $SUDO grep -q '^# written by aurora68-install.sh' "$TRYBOOT"; then
+  echo "    $TRYBOOT exists and was not written by this script; leaving it alone." >&2
+  echo "    Add os_prefix=aurora68/ and Aurora68's config.txt lines to it yourself, or move it aside and re-run." >&2
+elif $SUDO test -f "$TRYBOOT" && $SUDO cmp -s "$TMP" "$TRYBOOT"; then
+  skip "tryboot.txt (unchanged)"
+else
+  $SUDO cp "$TMP" "$TRYBOOT"
+fi
+sync
+echo "    Aurora68 is installed. The picker shows its AURORA68 card after the next launcher start (reboot)."
