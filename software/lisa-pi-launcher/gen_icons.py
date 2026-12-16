@@ -55,24 +55,6 @@ def draw_lisa() -> Image.Image:
     return image
 
 
-def draw_aurora68() -> Image.Image:
-    image = _blank_canvas()
-    draw = ImageDraw.Draw(image)
-    # A chip with pins all round (bare metal: no operating system underneath)
-    # carrying a small Lisa screen and drive slots, so it is not mistaken for
-    # the LisaEm card.
-    draw.rectangle((5, 5, 18, 18), outline=_BLACK)  # package
-    for p in (8, 11, 14):  # pins on all four sides
-        draw.line((p, 2, p, 4), fill=_BLACK)
-        draw.line((p, 19, p, 21), fill=_BLACK)
-        draw.line((2, p, 4, p), fill=_BLACK)
-        draw.line((19, p, 21, p), fill=_BLACK)
-    draw.rectangle((8, 8, 13, 12), outline=_BLACK)  # screen
-    draw.line((15, 9, 16, 9), fill=_BLACK)  # drive slot
-    draw.line((8, 15, 16, 15), fill=_BLACK)  # base
-    return image
-
-
 def draw_next() -> Image.Image:
     image = _blank_canvas()
     draw = ImageDraw.Draw(image)
@@ -156,7 +138,6 @@ _ICONS = {
     "macintosh.png": draw_macintosh,
     "lisa.png": draw_lisa,
     "next.png": draw_next,
-    "aurora68.png": draw_aurora68,
     "apple2.png": draw_apple2,
     "ibmpc.png": draw_ibmpc,
     "diag_cpu.png": draw_diag_cpu,

@@ -11,7 +11,7 @@
       "id": "lisa-aurora68",
       "name": "AURORA68",
       "subtitle": "BARE METAL LISA",
-      "icon": "icons/aurora68.png",
+      "icon": "icons/lisa.png",
       "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/aurora68-boot.sh"],
       "only_if": "/boot/firmware/aurora68/kernel8.img",
       "restarts": true
