@@ -88,11 +88,26 @@ launch. Once inside an emulator, shut it down from the guest OS itself
   per power-on (a launcher restart later in the same boot shows the picker),
   and exiting the emulator returns to the picker. See
   `docs/software-setup.md` §3.
+- **AURORA68** (only on a Pi where it is installed; see
+  `docs/software-setup.md` §11): this card restarts the whole Pi into
+  Aurora68's bare-metal Lisa, so choosing it asks for confirmation first.
+  It cannot be the auto-start system. When Lisa OS turns itself off the Pi
+  restarts back into Linux and the picker.
 - **Reboot** (`R`) is a hidden shortcut — not shown in the footer, and
   runs immediately with no confirmation.
 - Escape/Ctrl+C don't get you out of the kiosk — none exist by design.
 
 ## Project status: work in progress
+
+**Written but not yet tried on a Pi:**
+
+- **Aurora68 as a seventh card (2026-12-16).** A "AURORA68" card that
+  restarts a Pi 3 into Aurora68's bare-metal Lisa (a one-shot `tryboot`
+  restart), installed by `provision.sh --aurora68-card`. The launcher change,
+  the boot script and the installer have unit tests (against a fake boot
+  partition); none of it has run on a Pi, and whether a Pi 3's firmware
+  honours the one-shot restart is the first thing to find out. Not for the
+  Pi 4 yet and not for the Pi 5. See `docs/software-setup.md` §11.
 
 **Verified so far:**
 
@@ -219,7 +234,8 @@ stay off.
   the Pi, LCD panel, power supply, switch, LED, wiring.
 - `hardware/assembly/` — build/assembly instructions (placeholder, not yet populated).
 - `scripts/provision.sh` — automates the software setup below on a fresh
-  Pi; see "Setting up a new Pi" above.
+  Pi; see "Setting up a new Pi" above. `scripts/aurora68-install.sh` is
+  the part that installs Aurora68 (`--aurora68-card`).
 - `software/lisa-pi-launcher/` — the kiosk launcher (Python), including the
   GPIO power-button/LED scripts and the systemd units that run it on boot.
 - `docs/software-setup.md` — end-to-end setup guide: building the patched
@@ -237,3 +253,7 @@ stay off.
   `pi-fuji-media`) — patched fork of `arcanebyte/lisaem` used for the
   Apple Lisa environment. See `docs/software-setup.md` for what's patched
   and why.
+- [`farsonic/aurora68`](https://github.com/farsonic/aurora68) (branch `lisa`,
+  and my fork [`wottle/aurora68`](https://github.com/wottle/aurora68)) —
+  Aurora68's bare-metal Lisa for the Pi 3, which the AURORA68 card starts.
+  See `docs/software-setup.md` §11.

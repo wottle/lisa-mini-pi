@@ -4,7 +4,9 @@ End-to-end setup for the software side of the Lisa Mini Pi: the patched
 LisaEm build, the kiosk launcher, the physical power-button/LED wiring, and
 the boot-time systemd configuration that ties it all together. Five
 emulators are covered: LisaEm (§1), Basilisk II (§4), Mini vMac (§5),
-Previous/NeXT (§6), and LinApple/Apple II (§7).
+Previous/NeXT (§6), and LinApple/Apple II (§7). GSplus/Apple IIgs (§7.5)
+is the sixth. Aurora68 (§11), a bare-metal Lisa that restarts the whole
+Pi instead of running on Linux, is an optional extra on a Pi 3.
 
 **`../scripts/provision.sh` automates every step below** except placing
 your own ROM/disk images (never redistributed here - see each section)
@@ -325,6 +327,23 @@ launcher's own shutdown/reboot keys (`S`/`R`) to work without
 authentication, including while a second session (e.g. an SSH login used
 to administer the Pi) is also active.
 
+### Entries that appear only when installed, or that restart the Pi
+
+`config.json` is shared and identical on every Pi, so two optional fields
+on an entry let one Pi differ from another without editing it:
+
+- `"only_if": "<path>"` hides the entry unless that path exists (`$HOME` and
+  `~` are expanded). The AURORA68 card uses
+  `/boot/firmware/aurora68/kernel8.img`, so it shows only on a Pi where
+  `provision.sh --aurora68-card` has installed Aurora68 (§11). The startup
+  dependency check logs such an entry as skipped, not failed.
+- `"restarts": true` marks a command that restarts the whole Pi. Choosing
+  it (Return or a click) opens the same confirmation dialog as `S` and `Q`
+  ("RESTART INTO AURORA68?") before anything runs, because a restart drops
+  the session and must not happen on a stray key. A restart entry also
+  cannot be the auto-start system (below): every boot would restart into it
+  and every return would do it again.
+
 ### Auto-start at power-on
 
 Highlight a system in the picker and press `A` to mark it as the one that
@@ -346,7 +365,9 @@ The mark is per machine, in `~/.config/lisa-launcher/autostart` (the
 system's `id`), not in `config.json`, which is shared and committed. If the
 file is unreadable, names a system that is no longer in `config.json`, or
 the boot id can't be read or noted, the launcher shows the picker. Delete
-the file to clear the mark by hand. The logic is in `autostart.py`; its
+the file to clear the mark by hand. `A` on a card that restarts the Pi
+(Aurora68, §11) does nothing and writes nothing, and a mark that somehow
+names such a card is ignored. The logic is in `autostart.py`; its
 tests, and the tests that drive the real launcher loop, are
 `tests/test_autostart.py`, `tests/test_autostart_ui.py` and
 `tests/test_launcher_autostart.py`.
@@ -862,3 +883,104 @@ at `~/lisaem-backup-20261129-presound/lisaem`.
 (`MySoundEnabled 0` in `~/minivmac-erich/cfg`), and the binary has no audio code
 in it (it links only X11). A rebuild with sound enabled would be needed; I have
 not tried it. Not a priority.
+
+## 11. Aurora68 (bare-metal Lisa, optional)
+
+[Aurora68](https://github.com/farsonic/aurora68) (branch `lisa`; my fork is
+[`wottle/aurora68`](https://github.com/wottle/aurora68)) runs a Lisa on the
+Pi with **no Linux underneath**: the Pi's firmware starts Aurora68's own
+kernel instead of Linux, and it emulates the Lisa directly. That is different
+from LisaEm (§1), which runs as a program on Linux. The whole Pi restarts to
+get into Aurora68 and restarts again to get back, so it has its own card in
+the picker, "AURORA68", and its own ProFile; the two do not share a disk.
+
+**Status (2026-12-16): written and unit-tested, not yet run on a Pi.** The
+launcher, the script and `provision.sh` have tests that run against a fake
+boot partition. Everything below marked *to confirm* is my reading of the Pi's
+documentation, not something I have seen work. I plan to try it first on the
+Pi 3B.
+
+### Which boards
+
+- **Pi 3 (B, B+ and A+):** Aurora68's Lisa mode runs on a Pi 3 (its author
+  tested a 3A+; the 3B and 3B+ are listed there as not yet tried).
+- **Pi 4B:** not yet. Aurora68's Lisa mode cannot read a Pi 4's SD card or
+  its USB-A ports today. The card stays hidden and `provision.sh` refuses
+  until that work is merged there.
+- **Pi 5:** no support. A Pi 5 port is a much larger job.
+
+### Setting it up
+
+1. On a computer, build the card folder from Aurora68's source with
+   `tools/lisa/mkcard.sh` (its `docs/31-lisa-build.md` goes through the build,
+   the ROMs and the disk). I do not commit Aurora68's kernel here.
+2. Copy that folder to the Pi and run
+   `~/lisa-mini-pi/scripts/provision.sh --aurora68-card ~/lisa-card`
+   (the rest of `provision.sh` is as usual; without the flag nothing about
+   Aurora68 is touched). It refuses on an unsupported board before it
+   installs anything. Or run `scripts/aurora68-install.sh install ~/lisa-card`
+   on its own.
+3. Put your own Lisa ROMs (found by part number in the file name: 341-0175,
+   341-0176, 341-0290, 342-0172) and your disk (the Office System images, or
+   the `lisa-profile.dc42` and `lisa-pm.bin` from `build-lisa-os.sh`) in
+   **`/boot/firmware/` itself**.
+4. Restart the launcher (or the Pi). The AURORA68 card appears.
+
+Where things go, and why: Aurora68's card code looks only in the **root of
+the first FAT partition**, and on Raspberry Pi OS that is `/boot/firmware`,
+the partition Linux boots from. So its data (ROMs, ProFile, clock files, its
+log) sits in that root; none of those names clash with Raspberry Pi OS's.
+Its boot files go in `/boot/firmware/aurora68/` (kernel, `cmdline.txt`,
+`aurora68.cpio`, a copy of the board's DTB), and `/boot/firmware/tryboot.txt`
+is Aurora68's `config.txt` plus `os_prefix=aurora68/`. Two costs: Aurora68
+writes to the partition Linux boots from (a bad write could damage
+`config.txt`, so `provision.sh` keeps copies of `config.txt` and
+`cmdline.txt` in `/boot/firmware/aurora68/backup/` once), and that partition
+is about 512 MB, so a very large ProFile may not fit.
+
+**Never run Aurora68's `get-firmware.sh` on this Pi.** It downloads firmware
+into the card's root and would replace the firmware Linux boots with. The
+installer copies none of the card folder's firmware files.
+
+### Getting in, and getting back
+
+- **In:** choose the AURORA68 card and confirm the dialog. The launcher runs
+  `aurora68-boot.sh`, which checks the board and that every file is in place
+  (it refuses, and the picker shows LAUNCH FAILED, rather than restarting into
+  something that will not boot), then restarts with
+  `systemctl reboot --reboot-argument="0 tryboot"`. That is a *one-shot*
+  restart: the firmware reads `tryboot.txt` for that one boot only.
+- **Back:** when Lisa OS turns itself off, Aurora68 restarts the Pi (its
+  `lisa.off=restart` option, which the installer adds to Aurora68's
+  `cmdline.txt`) and Linux boots to the picker. A power cut or a plain power
+  cycle also comes back to Linux, because tryboot lasts one boot. This needs
+  a kernel with that option (my branch `lisa-linux-return` in the Aurora68
+  fork; not yet merged or tested). Without it, a Lisa that has turned itself
+  off just waits, and a power cycle brings you back.
+- It can never be the auto-start system (§3).
+
+### To confirm on the bench
+
+That a Pi 3's firmware honours `0 tryboot` (Raspberry Pi's documentation
+describes it for the Pi 4 and 5 bootloader and does not say); that
+`os_prefix` also applies to `cmdline.txt`, the initramfs and the DTB (if not,
+`tryboot.txt` needs explicit `kernel=aurora68/kernel8.img` and so on); that
+Aurora68 runs under Raspberry Pi OS's newer firmware; and that the kiosk user
+may restart with an argument. For that last one `system/10-lisa-launcher-power.rules`
+also allows `org.freedesktop.login1.set-reboot-parameter`, my reading of what
+`systemctl reboot --reboot-argument` asks for. If the restart is still
+refused, check `pkaction` on the Pi.
+
+### If it does not come back
+
+Power-cycle the Pi: tryboot lasts one boot, so Linux returns. If
+`/boot/firmware` looks damaged, `fsck.vfat -n` it from another computer and
+restore `config.txt` and `cmdline.txt` from `aurora68/backup/`. Aurora68's own
+log is `aurora68.log` in the root, and its kernel log is on the serial pins
+(115200 8N1).
+
+### Licences
+
+Aurora68's kernel is Emu68-based (MPL-2.0). Once Aurora68's Pi 4 USB work builds the
+GPL-2.0-only `frf_xhci.c` into it, any kernel binary you hand to someone
+carries GPL source obligations. This repo ships no Aurora68 binary.

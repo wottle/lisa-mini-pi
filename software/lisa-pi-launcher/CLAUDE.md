@@ -157,6 +157,16 @@ measured 2026-11-21; see SETUP.md §4). **No GPIO power
   real hardware, not source-reviewed like the others (Apple II has no
   ADB/soft-power concept for this to map onto).
 
+- **Aurora68** (`aurora68-boot.sh`, card `lisa-aurora68`, added 2026-12-16,
+  not yet run on a Pi) - a bare-metal Lisa that restarts the Pi, not an
+  emulator on Linux. The entry uses the two optional `config.json` fields
+  `only_if` (hidden unless `/boot/firmware/aurora68/kernel8.img` exists) and
+  `restarts` (confirm first; refused by the `A` key and by auto-start). The
+  script refuses on any board but a Pi 3 and restarts once with
+  `systemctl reboot --reboot-argument="0 tryboot"`. Installed by
+  `provision.sh --aurora68-card` (`scripts/aurora68-install.sh`);
+  `docs/software-setup.md` §11 is the reference. It uses the LisaEm icon.
+
 ## Display mode, scaling and redraw (2026-11-21)
 
 - The kiosk session sets the connected output to **1024x768@60**
@@ -207,6 +217,12 @@ measured 2026-11-21; see SETUP.md §4). **No GPIO power
   drives the real `launcher.main()` under the dummy video driver.
 
 ## Known open items
+
+- **Aurora68 card:** nothing about it has run on a Pi yet. To confirm: that a
+  Pi 3 honours `0 tryboot`, that `os_prefix` covers cmdline/initramfs/DTB,
+  and that the polkit rule's `set-reboot-parameter` is the action the restart
+  needs. The Pi 4 waits on Aurora68's own Pi 4 USB and SD card work; the Pi 5
+  is unsupported (the card stays hidden on both).
 
 - Basilisk II's DGA fullscreen mode was reinstated after the process-group
   signal crash bug (fixed via `start_new_session=True` in

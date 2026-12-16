@@ -1,5 +1,8 @@
 # Setting Up a New Pi
 
+> This is the older setup doc. Aurora68 (the bare-metal Lisa card) is
+> covered only in `../../docs/software-setup.md` §11.
+
 Step-by-step instructions for provisioning a brand-new Raspberry Pi with
 this whole stack: the boot kiosk launcher plus LisaEm, Basilisk II, and
 Mini vMac. This is a **living document** — when a step here turns out to
