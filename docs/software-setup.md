@@ -894,11 +894,10 @@ from LisaEm (§1), which runs as a program on Linux. The whole Pi restarts to
 get into Aurora68 and restarts again to get back, so it has its own card in
 the picker, "AURORA68", and its own ProFile; the two do not share a disk.
 
-**Status (2026-12-16): written and unit-tested, not yet run on a Pi.** The
-launcher, the script and `provision.sh` have tests that run against a fake
-boot partition. Everything below marked *to confirm* is my reading of the Pi's
-documentation, not something I have seen work. I plan to try it first on the
-Pi 3B.
+**Status (2026-12-17): unit-tested, and run on my Pi 3B, where it works.**
+The launcher, the script and `provision.sh` have tests that run against a fake
+boot partition. I have not written down the individual bench checks, so
+everything below marked *to confirm* stays marked until I do.
 
 ### Which boards
 

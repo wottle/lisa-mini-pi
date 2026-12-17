@@ -99,17 +99,14 @@ launch. Once inside an emulator, shut it down from the guest OS itself
 
 ## Project status: work in progress
 
-**Written but not yet tried on a Pi:**
+**Verified so far** (this entry added 2026-12-17):
 
-- **Aurora68 as a seventh card (2026-12-16).** A "AURORA68" card that
-  restarts a Pi 3 into Aurora68's bare-metal Lisa (a one-shot `tryboot`
-  restart), installed by `provision.sh --aurora68-card`. The launcher change,
-  the boot script and the installer have unit tests (against a fake boot
-  partition); none of it has run on a Pi, and whether a Pi 3's firmware
-  honours the one-shot restart is the first thing to find out. Not for the
-  Pi 4 yet and not for the Pi 5. See `docs/software-setup.md` §11.
-
-**Verified so far:**
+- **Aurora68 as a seventh card.** An "AURORA68" card that restarts a Pi 3
+  into Aurora68's bare-metal Lisa (a one-shot `tryboot` restart), installed by
+  `provision.sh --aurora68-card`. I have run it on my Pi 3B and it works. I
+  did not record the individual checks (the one-shot restart, the way back, the
+  polkit rule), so the detail in `docs/software-setup.md` §11 is still marked
+  "to confirm" until I do. Not for the Pi 4 yet and not for the Pi 5.
 
 - **Fresh install on a Pi 4 (2 GB), 2026-11-23.** `provision.sh` run from a
   blank card (Raspberry Pi OS Lite 64-bit, user name `admin`), then my own
