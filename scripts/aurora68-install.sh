@@ -33,8 +33,8 @@
 # Step 0). If Step 0 shows it does not, this layout changes.
 #
 # THE WI-FI. Aurora68 joins the network its cmdline.txt names, and drives the chip with firmware it reads
-# from /boot/firmware/wifi-firmware/. Two things are installed for that: the chip's firmware, copied from
-# Linux's own /lib/firmware (not from the card folder, and never with Aurora68's get-firmware.sh), and
+# from /boot/firmware/wifi-firmware/. Two things are installed for that: the chip's firmware, the exact files
+# Aurora68 pins (checked by SHA-256; see below), and
 # system/aurora68-wifi-sync in /usr/local/sbin with a sudoers entry for that one command, which
 # aurora68-boot.sh runs before every restart to hand the Pi's Wi-Fi network over (see that file); and
 # system/aurora68-restart, the one-shot restart itself, in the same place with its own sudoers entry.
@@ -43,7 +43,8 @@
 # (default /proc/device-tree/model), SUDO (default sudo; empty to run unprivileged),
 # AURORA68_SBIN (/usr/local/sbin), AURORA68_SUDOERS_DIR (/etc/sudoers.d), AURORA68_USER (the user who
 # may run the helper; default the one who ran sudo), AURORA68_FIRMWARE_DIR (/lib/firmware),
-# AURORA68_SKIP_VISUDO (do not check the sudoers file with visudo).
+# AURORA68_SKIP_VISUDO (do not check the sudoers file with visudo), AURORA68_FW_SUMS (a file of "sha256 name" lines
+# in place of the pinned ones).
 set -euo pipefail
 
 BOOT="${AURORA68_BOOT:-/boot/firmware}"
@@ -141,23 +142,48 @@ else
   $SUDO cp "$TMP" "$TRYBOOT"
 fi
 
-# The Wi-Fi chip's firmware, from Linux's own copy (a few files, about 1 MB), where the kernel looks for it
-# (wifi-firmware/ in the root of the first partition; the names get-firmware.sh would have used).
-fw_find() {  # fw_find <first candidate> <second>...: the first that exists, with symlinks followed
-  for c in "$@"; do if [ -e "$FWDIR/$c" ]; then echo "$FWDIR/$c"; return 0; fi; done
-  return 1
-}
+# The Wi-Fi chip's firmware, where the kernel looks for it (wifi-firmware/ in the root of the first partition).
+#
+# It must be the exact files Aurora68 pins (its tools/get-firmware.sh: Cypress 7.45.241 from the bullseye branch of
+# RPi-Distro/firmware-nonfree). Aurora68 joins a WPA2 network with the chip firmware's own WPA handler, and the
+# newer 7.45.265 that Raspberry Pi OS trixie ships has none: the chip then scans and picks the network and never
+# joins ("this firmware has no WPA supplicant", seen on a Pi 4 on 2026-12-18). So every file is checked against
+# the SHA-256 Aurora68 pins, and a file that does not match is not copied. The source, in order: the card
+# folder's own wifi-firmware/ (run Aurora68's get-firmware.sh in that folder, never on the Linux boot partition:
+# it fetches Raspberry Pi boot files too, which this script does not copy), then Linux's /lib/firmware (an
+# older Raspberry Pi OS ships the pinned version).
+FW_SUMS_DEFAULT='0717f8e798f3962230e76e9d840385ba127a38d31d6a55acd5c97cf53e4acc9d cyfmac43430-sdio.bin
+3376b9c9b32d16bf762e21c7fafb665365070ae240d092498d0d1987c22022aa cyfmac43430-sdio.clm_blob
+fc3949a4c32f07c18308e7e145c7615be314158e7d714a80e04e4791f16495f9 brcmfmac43430-sdio.txt
+8868b5420be1191355d62690da4d96d14d30c1b3899d02fd15e9d664596650f9 cyfmac43455-sdio-standard.bin
+9823842cae9fb9a5dd1e5fb31f595516ec7deee341354bef30bb3026eee29cc1 cyfmac43455-sdio.clm_blob
+ca709be81a78bdb6932936374f39943acbd7af07fae6151011127599a3ce9e3d brcmfmac43455-sdio.txt'
+if [ -n "${AURORA68_FW_SUMS:-}" ]; then FW_SUMS="$(cat "$AURORA68_FW_SUMS")"; else FW_SUMS="$FW_SUMS_DEFAULT"; fi
+sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 $SUDO mkdir -p "$BOOT/wifi-firmware"
-fw_copy() {  # fw_copy <destination name> <candidates>...
+FW_BAD=0
+fw_copy() {  # fw_copy <destination name> <candidate paths under the Linux firmware folder>...
   dest="$1"; shift
-  if src="$(fw_find "$@")"; then
-    if $SUDO test -f "$BOOT/wifi-firmware/$dest" && $SUDO cmp -s "$src" "$BOOT/wifi-firmware/$dest"; then
+  want="$(printf '%s\n' "$FW_SUMS" | awk -v n="$dest" '$2==n{print $1}')"
+  use=""; mismatched=""
+  for src in "$CARD/wifi-firmware/$dest" $(for c in "$@"; do echo "$FWDIR/$c"; done); do
+    [ -e "$src" ] || continue
+    if [ -z "$want" ] || [ "$(sha256_of "$src")" = "$want" ]; then use="$src"; break; fi
+    mismatched="$mismatched $src"
+  done
+  if [ -n "$use" ]; then
+    if $SUDO test -f "$BOOT/wifi-firmware/$dest" && $SUDO cmp -s "$use" "$BOOT/wifi-firmware/$dest"; then
       skip "wifi-firmware/$dest (unchanged)"
     else
-      $SUDO cp -L "$src" "$BOOT/wifi-firmware/$dest"
+      $SUDO cp -L "$use" "$BOOT/wifi-firmware/$dest"
     fi
   else
-    echo "    no $dest in $FWDIR: Aurora68's Wi-Fi will not start (install firmware-brcm80211 or firmware-misc-nonfree, then run this again)" >&2
+    FW_BAD=1
+    if [ -n "$mismatched" ]; then
+      echo "    $dest: not the file Aurora68 needs (checksum differs):$mismatched" >&2
+    else
+      echo "    $dest: not found in $CARD/wifi-firmware or $FWDIR" >&2
+    fi
   fi
 }
 case "$FWCHIP" in
@@ -170,6 +196,10 @@ case "$FWCHIP" in
     fw_copy cyfmac43430-sdio.clm_blob cypress/cyfmac43430-sdio.clm_blob brcm/brcmfmac43430-sdio.clm_blob
     fw_copy brcmfmac43430-sdio.txt "brcm/brcmfmac43430-sdio.$FWBOARD.txt" brcm/brcmfmac43430-sdio.txt ;;
 esac
+if [ "$FW_BAD" = 1 ]; then
+  echo "    Aurora68's Wi-Fi will not join a network without those files. In the card folder run: sh get-firmware.sh" >&2
+  echo "    (it checks each file against Aurora68's pinned checksums), then run this again. Everything else is installed." >&2
+fi
 
 # The two root helpers, and a sudoers entry for each by name, for the user who runs the picker:
 # aurora68-wifi-sync (hands the Pi's Wi-Fi network over) and aurora68-restart (the one-shot restart: systemd 257's

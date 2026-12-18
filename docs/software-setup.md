@@ -976,9 +976,17 @@ itself, with its own driver. What the setup does is hand it the Pi's network so 
   there and removing `wifi=off`. Every other word and its spacing is kept; the first version of the file is
   saved once as `aurora68/backup/cmdline-before-wifi.txt`; Linux's own `cmdline.txt` is never touched. A
   change of network on the Linux side follows at the next launch.
-- **The chip's firmware, once.** The installer copies the chip's firmware from Linux's `/lib/firmware`
-  into `/boot/firmware/wifi-firmware/`, where Aurora68 looks for it (Pi 3B: the 43430 set; 3B+ and 3A+:
-  the 43455 set), never from the card folder and never with Aurora68's `get-firmware.sh`.
+- **The chip's firmware, once, and only the exact files Aurora68 pins.** Aurora68 joins a WPA2 network with the
+  chip firmware's own WPA handler, which is in Cypress 7.45.241 (what its `tools/get-firmware.sh` pins by
+  SHA-256) and not in the 7.45.265 that Raspberry Pi OS trixie ships: with that one the chip starts, scans and
+  picks my network and never joins (`[WIFI] this firmware has no WPA supplicant` in `aurora68.log`; I lost an
+  afternoon to it on the Pi 4). So the installer copies a Wi-Fi file into `/boot/firmware/wifi-firmware/` only if
+  its SHA-256 matches, from the card folder's own `wifi-firmware/` first, then from Linux's `/lib/firmware` (an
+  older Raspberry Pi OS has the pinned version), and says which file did not match. **To get the right files,
+  run `sh get-firmware.sh` inside the card folder on the computer that made it, before copying the folder to
+  the Pi: never on the Pi's `/boot/firmware`.** That script also fetches Raspberry Pi boot files, which would
+  replace the firmware Linux boots with; the installer copies none of those, only the Wi-Fi set for this board
+  (Pi 3B: 43430; 3B+, 3A+ and 4B: 43455).
 - **What it leaves alone, and says so in `~/aurora68-boot.log`:** a network that is not WPA2-PSK or open
   (a WPA-Enterprise login cannot be one word), a name over 32 bytes, a password not 8 to 63 characters, a
   double quote or control character in either (one cmdline word cannot hold it), and a Pi with no saved

@@ -2,6 +2,7 @@
 what scripts/aurora68-install.sh installs for it (the helper, its sudoers entry, the chip's firmware). All three
 run for real, against a fake NetworkManager and a fake boot partition in a temporary folder."""
 
+import hashlib
 import os
 import stat
 import subprocess
@@ -316,10 +317,16 @@ def install_env(tmp_path, model=PI3_PLUS, firmware=True):
     bindir.mkdir()
     (bindir / "sync").write_text("#!/bin/sh\n")
     (bindir / "sync").chmod(0o755)
+    # the checksums that stand for Aurora68's pinned ones: the right content of each fake file
+    nvram455 = "NVRAM455-PI4" if model == PI4_B else "NVRAM455"
+    good = {"cyfmac43455-sdio-standard.bin": "FW455", "cyfmac43455-sdio.clm_blob": "CLM455", "brcmfmac43455-sdio.txt": nvram455,
+            "cyfmac43430-sdio.bin": "FW430", "cyfmac43430-sdio.clm_blob": "CLM430", "brcmfmac43430-sdio.txt": "NVRAM430"}
+    sums = tmp_path / "sums"
+    sums.write_text("".join(f"{hashlib.sha256(v.encode()).hexdigest()} {k}\n" for k, v in good.items()))
     env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}", AURORA68_BOOT=str(boot),
                AURORA68_MODEL_FILE=str(model_file), SUDO="", AURORA68_SBIN=str(tmp_path / "sbin"),
                AURORA68_SUDOERS_DIR=str(tmp_path / "sudoers.d"), AURORA68_USER="kiosk",
-               AURORA68_FIRMWARE_DIR=str(fw), AURORA68_SKIP_VISUDO="1")
+               AURORA68_FIRMWARE_DIR=str(fw), AURORA68_SKIP_VISUDO="1", AURORA68_FW_SUMS=str(sums))
     return card, boot, env
 
 
@@ -362,8 +369,57 @@ def test_missing_firmware_is_said_and_the_rest_installs(tmp_path):
     card, boot, env = install_env(tmp_path, firmware=False)
     result = install(env, card)
     assert result.returncode == 0
-    assert "Aurora68's Wi-Fi will not start" in result.stderr
+    assert "not found" in result.stderr and "get-firmware.sh" in result.stderr
     assert (boot / "aurora68" / "kernel8.img").exists()
+
+
+def test_firmware_that_is_not_the_pinned_version_is_not_copied(tmp_path):
+    # Catches: the newer Raspberry Pi OS firmware (7.45.265), which has no WPA handler: the chip scans and never joins.
+    card, boot, env = install_env(tmp_path)
+    (tmp_path / "lib-firmware" / "cypress" / "cyfmac43455-sdio-standard.bin").write_text("NEWER-7.45.265")
+    result = install(env, card)
+    assert result.returncode == 0
+    wf = boot / "wifi-firmware"
+    assert not (wf / "cyfmac43455-sdio-standard.bin").exists()
+    assert "checksum differs" in result.stderr and "get-firmware.sh" in result.stderr
+    assert (wf / "cyfmac43455-sdio.clm_blob").read_text() == "CLM455"           # the files that do match still go
+    assert (boot / "aurora68" / "kernel8.img").exists()                         # and so does everything else
+
+
+def test_the_card_folders_verified_firmware_is_preferred_over_linuxs(tmp_path):
+    card, boot, env = install_env(tmp_path)
+    (card / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").write_text("FW455")      # the pinned content
+    (tmp_path / "lib-firmware" / "cypress" / "cyfmac43455-sdio-standard.bin").write_text("NEWER-7.45.265")
+    assert install(env, card).returncode == 0
+    assert (boot / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").read_text() == "FW455"
+
+
+def test_a_wrong_firmware_already_on_the_partition_is_replaced_by_a_verified_one(tmp_path):
+    # Catches: leaving the Linux copy an earlier install made, which is exactly the failure that was seen.
+    card, boot, env = install_env(tmp_path)
+    (boot / "wifi-firmware").mkdir()
+    (boot / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").write_text("NEWER-7.45.265")
+    (card / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").write_text("FW455")
+    assert install(env, card).returncode == 0
+    assert (boot / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").read_text() == "FW455"
+
+
+def test_a_wrong_card_folder_file_is_not_trusted_either(tmp_path):
+    card, boot, env = install_env(tmp_path)
+    (card / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").write_text("CORRUPT")
+    assert install(env, card).returncode == 0
+    assert (boot / "wifi-firmware" / "cyfmac43455-sdio-standard.bin").read_text() == "FW455"   # Linux's matching one is used
+
+
+def test_the_built_in_checksums_cover_both_chips_and_look_like_sha256():
+    text = INSTALL.read_text()
+    block = text[text.index("FW_SUMS_DEFAULT='") : text.index("if [ -n \"${AURORA68_FW_SUMS")]
+    lines = [ln.strip("FW_SUMS_DEFAULT='").strip("'") for ln in block.splitlines() if ln.strip()]
+    pairs = [ln.split() for ln in lines]
+    names = sorted(n for _, n in pairs)
+    assert names == sorted(["cyfmac43430-sdio.bin", "cyfmac43430-sdio.clm_blob", "brcmfmac43430-sdio.txt",
+                            "cyfmac43455-sdio-standard.bin", "cyfmac43455-sdio.clm_blob", "brcmfmac43455-sdio.txt"])
+    assert all(len(h) == 64 and all(c in "0123456789abcdef" for c in h) for h, _ in pairs)
 
 
 def test_the_helper_and_its_one_command_sudoers_entry_are_installed(tmp_path):
