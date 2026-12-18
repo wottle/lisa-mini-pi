@@ -284,3 +284,4 @@ If asked to work on any of these, treat it as new exploration, not a
 small tweak to the existing fixed-1024x768 assumption baked throughout
 `theme.py` and the case files — check in on the actual direction before
 assuming which of the above (or something else) is being pursued.
+- **Aurora68's Wi-Fi hand-over** (`system/aurora68-wifi-sync`, called by `aurora68-boot.sh` before each restart; installed with a one-command sudoers entry and the chip's firmware by `scripts/aurora68-install.sh`): unit-tested only, not run on a Pi (docs/software-setup.md §11). Tests must always point `AURORA68_SBIN`, `AURORA68_SUDOERS_DIR` and `AURORA68_FIRMWARE_DIR` at temporary folders, never the real ones.

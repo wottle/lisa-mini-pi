@@ -44,7 +44,10 @@ def make(tmp_path, model=PI3):
     (bindir / "sync").write_text("#!/bin/sh\n")
     (bindir / "sync").chmod(0o755)
     env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}",
-               AURORA68_BOOT=str(boot), AURORA68_MODEL_FILE=str(model_file), SUDO="")
+               AURORA68_BOOT=str(boot), AURORA68_MODEL_FILE=str(model_file), SUDO="",
+               # the installer also puts a helper in /usr/local/sbin and a file in /etc/sudoers.d: never the real ones in a test
+               AURORA68_SBIN=str(tmp_path / "sbin"), AURORA68_SUDOERS_DIR=str(tmp_path / "sudoers.d"), AURORA68_USER="kiosk",
+               AURORA68_FIRMWARE_DIR=str(tmp_path / "lib-firmware"), AURORA68_SKIP_VISUDO="1")
     return card, boot, env
 
 
@@ -193,3 +196,12 @@ def test_the_original_backups_are_not_overwritten_on_a_later_run(tmp_path):
     (boot / "config.txt").write_bytes(b"DAMAGED")
     run(env, "install", card)
     assert (boot / "aurora68" / "backup" / "config.txt").read_bytes() == LINUX_CONFIG
+
+
+def test_a_card_folder_with_an_empty_licenses_folder_still_installs(tmp_path):
+    # Catches: the unexpanded LICENSES/* being copied as a file name.
+    card, boot, env = make(tmp_path)
+    for f in (card / "LICENSES").iterdir():
+        f.unlink()
+    result = run(env, "install", card)
+    assert result.returncode == 0, result.stderr

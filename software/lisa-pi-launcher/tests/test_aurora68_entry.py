@@ -257,7 +257,8 @@ def boot_env(tmp_path, model, files=True):
     (bindir / "sync").write_text("#!/bin/sh\n")
     (bindir / "sync").chmod(0o755)
     env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}", HOME=str(tmp_path), AURORA68_BOOT=str(boot), AURORA68_MODEL_FILE=str(model_file),
-               AURORA68_REBOOT_CMD=f"{stand_in} reboot 0-tryboot", AURORA68_LOG=str(tmp_path / "log"))
+               AURORA68_REBOOT_CMD=f"{stand_in} reboot 0-tryboot", AURORA68_LOG=str(tmp_path / "log"),
+               AURORA68_WIFI_SYNC=str(tmp_path / "no-such-helper"))  # never the real helper of the machine the tests run on
     return env, restart_log
 
 

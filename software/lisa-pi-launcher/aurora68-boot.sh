@@ -29,7 +29,7 @@
 #
 # Overrides for tests: AURORA68_BOOT (the boot partition), AURORA68_MODEL_FILE,
 # AURORA68_REBOOT_CMD (default: systemctl reboot --reboot-argument="0 tryboot"),
-# AURORA68_LOG.
+# AURORA68_LOG, AURORA68_WIFI_SYNC (the helper), AURORA68_SUDO (default "sudo -n"; empty to run it directly).
 set -uo pipefail
 
 BOOT="${AURORA68_BOOT:-/boot/firmware}"
@@ -64,6 +64,18 @@ for f in "$DIR/kernel8.img" "$DIR/cmdline.txt" "$DIR/aurora68.cpio" "$BOOT/trybo
   [ -f "$f" ] || refuse "missing $f (run provision.sh --aurora68-card <folder>)"
 done
 ls "$DIR"/*.dtb >/dev/null 2>&1 || refuse "no .dtb in $DIR (provision.sh copies the board's own)"
+
+# The Pi's Wi-Fi network goes into Aurora68's cmdline.txt before every restart, so the bare-metal Lisa joins the
+# same network (system/aurora68-wifi-sync, installed with a sudoers entry by provision.sh --aurora68-card). A
+# failure is logged and the restart goes on: Aurora68 then starts with whatever network its cmdline.txt had.
+WIFI_SYNC="${AURORA68_WIFI_SYNC:-/usr/local/sbin/aurora68-wifi-sync}"
+if [ -x "$WIFI_SYNC" ]; then
+  read -r -a WIFI_SUDO <<< "${AURORA68_SUDO-sudo -n}"
+  out="$(${WIFI_SUDO[@]+"${WIFI_SUDO[@]}"} "$WIFI_SYNC" 2>&1)"; code=$?
+  log "wifi: ${out:-no answer (exit $code)}"
+else
+  log "wifi: $WIFI_SYNC is not installed: Aurora68 keeps the network its cmdline.txt has"
+fi
 
 if [ -n "${AURORA68_REBOOT_CMD:-}" ]; then
   read -r -a REBOOT_CMD <<< "$AURORA68_REBOOT_CMD"

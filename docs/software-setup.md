@@ -958,6 +958,34 @@ installer copies none of the card folder's firmware files.
   off just waits, and a power cycle brings you back.
 - It can never be the auto-start system (§3).
 
+### Wi-Fi
+
+Linux is not running while Aurora68 is, so it cannot lend its connection; Aurora68 joins the network
+itself, with its own driver. What the setup does is hand it the Pi's network so I do not type it twice:
+
+- **The network, before every restart.** `aurora68-boot.sh` runs `aurora68-wifi-sync` (root's; the
+  installer puts it in `/usr/local/sbin` with a sudoers entry for that one command, for the user who runs
+  the picker). It reads the Wi-Fi connection NetworkManager has up (else the first saved one) and writes
+  `wifi.ssid="NAME" wifi.psk="PASSWORD" wifi.country=XX` into Aurora68's `cmdline.txt`, replacing what was
+  there and removing `wifi=off`. Every other word and its spacing is kept; the first version of the file is
+  saved once as `aurora68/backup/cmdline-before-wifi.txt`; Linux's own `cmdline.txt` is never touched. A
+  change of network on the Linux side follows at the next launch.
+- **The chip's firmware, once.** The installer copies the chip's firmware from Linux's `/lib/firmware`
+  into `/boot/firmware/wifi-firmware/`, where Aurora68 looks for it (Pi 3B: the 43430 set; 3B+ and 3A+:
+  the 43455 set), never from the card folder and never with Aurora68's `get-firmware.sh`.
+- **What it leaves alone, and says so in `~/aurora68-boot.log`:** a network that is not WPA2-PSK or open
+  (a WPA-Enterprise login cannot be one word), a name over 32 bytes, a password not 8 to 63 characters, a
+  double quote or control character in either (one cmdline word cannot hold it), and a Pi with no saved
+  Wi-Fi. A failure never stops the restart. To keep my own `wifi.*` words, I create an empty
+  `/boot/firmware/aurora68/wifi-sync.off`.
+- **The password is in plain text** on the boot partition, readable by anyone who has the card (it is in
+  the Pi's NetworkManager files too). The helper never prints it.
+
+Status (2026-12-18): the three scripts have unit tests against a fake NetworkManager and a fake boot
+partition. I have not run any of it on a Pi: not the sudoers entry from the kiosk, and not Aurora68's
+Wi-Fi driver with Linux's firmware files on a 3B+ or a Pi 4 (my Pi 3B and the Pi 4 I tested on have so
+far run with `wifi=off`).
+
 ### To confirm on the bench
 
 That a Pi 3's firmware honours `0 tryboot` (Raspberry Pi's documentation
@@ -972,6 +1000,9 @@ reboot reason in the kernel") and needs authentication unless the session is
 active, so the rule is needed; I have not yet tried a restart with an argument
 from the kiosk. If it is still refused, a root helper with a sudoers entry is
 the fallback.
+
+And the Wi-Fi's: that `sudo -n aurora68-wifi-sync` works from the kiosk's session, and that
+Aurora68 joins with the firmware copied from Linux.
 
 ### If it does not come back
 

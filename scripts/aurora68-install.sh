@@ -32,14 +32,27 @@
 # that os_prefix covers cmdline.txt, the initramfs and the DTB (the plan's
 # Step 0). If Step 0 shows it does not, this layout changes.
 #
+# THE WI-FI. Aurora68 joins the network its cmdline.txt names, and drives the chip with firmware it reads
+# from /boot/firmware/wifi-firmware/. Two things are installed for that: the chip's firmware, copied from
+# Linux's own /lib/firmware (not from the card folder, and never with Aurora68's get-firmware.sh), and
+# system/aurora68-wifi-sync in /usr/local/sbin with a sudoers entry for that one command, which
+# aurora68-boot.sh runs before every restart to hand the Pi's Wi-Fi network over (see that file).
+#
 # Overrides for tests: AURORA68_BOOT (default /boot/firmware), AURORA68_MODEL_FILE
-# (default /proc/device-tree/model), SUDO (default sudo; empty to run unprivileged).
+# (default /proc/device-tree/model), SUDO (default sudo; empty to run unprivileged),
+# AURORA68_SBIN (/usr/local/sbin), AURORA68_SUDOERS_DIR (/etc/sudoers.d), AURORA68_USER (the user who
+# may run the helper; default the one who ran sudo), AURORA68_FIRMWARE_DIR (/lib/firmware),
+# AURORA68_SKIP_VISUDO (do not check the sudoers file with visudo).
 set -euo pipefail
 
 BOOT="${AURORA68_BOOT:-/boot/firmware}"
 MODEL_FILE="${AURORA68_MODEL_FILE:-/proc/device-tree/model}"
 SUDO="${SUDO-sudo}"
 A_DIR="$BOOT/aurora68"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SBIN="${AURORA68_SBIN:-/usr/local/sbin}"
+SUDOERS_DIR="${AURORA68_SUDOERS_DIR:-/etc/sudoers.d}"
+FWDIR="${AURORA68_FIRMWARE_DIR:-/lib/firmware}"
 
 skip() { echo "    already done, skipping: $*"; }
 die() { echo "aurora68-install: $*" >&2; exit 1; }
@@ -53,9 +66,9 @@ case "$MODE" in check|install) ;; *) die "usage: $0 check|install DIR" ;; esac
 # cannot read the card or the USB-A ports); the Pi 5 has no Aurora68 support.
 MODEL="$(tr -d '\0' < "$MODEL_FILE" 2>/dev/null || true)"
 case "$MODEL" in
-  "Raspberry Pi 3 Model B Plus"*) DTB=bcm2710-rpi-3-b-plus.dtb ;;
-  "Raspberry Pi 3 Model A Plus"*) DTB=bcm2710-rpi-3-a-plus.dtb ;;
-  "Raspberry Pi 3 Model B"*) DTB=bcm2710-rpi-3-b.dtb ;;
+  "Raspberry Pi 3 Model B Plus"*) DTB=bcm2710-rpi-3-b-plus.dtb; FWCHIP=43455; FWBOARD=raspberrypi,3-model-b-plus ;;
+  "Raspberry Pi 3 Model A Plus"*) DTB=bcm2710-rpi-3-a-plus.dtb; FWCHIP=43455; FWBOARD=raspberrypi,3-model-a-plus ;;
+  "Raspberry Pi 3 Model B"*) DTB=bcm2710-rpi-3-b.dtb; FWCHIP=43430; FWBOARD=raspberrypi,3-model-b ;;
   *) die "this board (${MODEL:-unknown}) is not supported by Aurora68 yet. Supported: Raspberry Pi 3 Model B, B+ and A+. Run again without --aurora68-card." ;;
 esac
 
@@ -89,7 +102,7 @@ for f in READ-ME-FIRST.txt READ-MORE-MEMORY-FIRST.txt; do
 done
 if [ -d "$CARD/LICENSES" ]; then
   $SUDO mkdir -p "$A_DIR/LICENSES"
-  for f in "$CARD"/LICENSES/*; do copy_if_different "$f" "$A_DIR/LICENSES/$(basename "$f")"; done
+  for f in "$CARD"/LICENSES/*; do [ -e "$f" ] || continue; copy_if_different "$f" "$A_DIR/LICENSES/$(basename "$f")"; done
 fi
 
 # cmdline.txt is copied only the first time, so edits made to it later survive a
@@ -124,6 +137,65 @@ elif $SUDO test -f "$TRYBOOT" && $SUDO cmp -s "$TMP" "$TRYBOOT"; then
   skip "tryboot.txt (unchanged)"
 else
   $SUDO cp "$TMP" "$TRYBOOT"
+fi
+
+# The Wi-Fi chip's firmware, from Linux's own copy (a few files, about 1 MB), where the kernel looks for it
+# (wifi-firmware/ in the root of the first partition; the names get-firmware.sh would have used).
+fw_find() {  # fw_find <first candidate> <second>...: the first that exists, with symlinks followed
+  for c in "$@"; do if [ -e "$FWDIR/$c" ]; then echo "$FWDIR/$c"; return 0; fi; done
+  return 1
+}
+$SUDO mkdir -p "$BOOT/wifi-firmware"
+fw_copy() {  # fw_copy <destination name> <candidates>...
+  dest="$1"; shift
+  if src="$(fw_find "$@")"; then
+    if $SUDO test -f "$BOOT/wifi-firmware/$dest" && $SUDO cmp -s "$src" "$BOOT/wifi-firmware/$dest"; then
+      skip "wifi-firmware/$dest (unchanged)"
+    else
+      $SUDO cp -L "$src" "$BOOT/wifi-firmware/$dest"
+    fi
+  else
+    echo "    no $dest in $FWDIR: Aurora68's Wi-Fi will not start (install firmware-brcm80211 or firmware-misc-nonfree, then run this again)" >&2
+  fi
+}
+case "$FWCHIP" in
+  43455)
+    fw_copy cyfmac43455-sdio-standard.bin cypress/cyfmac43455-sdio-standard.bin cypress/cyfmac43455-sdio.bin brcm/brcmfmac43455-sdio.bin
+    fw_copy cyfmac43455-sdio.clm_blob cypress/cyfmac43455-sdio.clm_blob brcm/brcmfmac43455-sdio.clm_blob
+    fw_copy brcmfmac43455-sdio.txt "brcm/brcmfmac43455-sdio.$FWBOARD.txt" brcm/brcmfmac43455-sdio.txt ;;
+  43430)
+    fw_copy cyfmac43430-sdio.bin cypress/cyfmac43430-sdio.bin brcm/brcmfmac43430-sdio.bin
+    fw_copy cyfmac43430-sdio.clm_blob cypress/cyfmac43430-sdio.clm_blob brcm/brcmfmac43430-sdio.clm_blob
+    fw_copy brcmfmac43430-sdio.txt "brcm/brcmfmac43430-sdio.$FWBOARD.txt" brcm/brcmfmac43430-sdio.txt ;;
+esac
+
+# The Wi-Fi hand-over: the helper, root's, and a sudoers entry for it alone, for the user who runs the picker.
+HELPER_SRC="$HERE/../software/lisa-pi-launcher/system/aurora68-wifi-sync"
+if [ -f "$HELPER_SRC" ]; then
+  $SUDO mkdir -p "$SBIN"
+  if $SUDO test -f "$SBIN/aurora68-wifi-sync" && $SUDO cmp -s "$HELPER_SRC" "$SBIN/aurora68-wifi-sync"; then
+    skip "$SBIN/aurora68-wifi-sync (unchanged)"
+  else
+    $SUDO cp "$HELPER_SRC" "$SBIN/aurora68-wifi-sync"
+  fi
+  $SUDO chmod 0755 "$SBIN/aurora68-wifi-sync"
+  if [ -n "$SUDO" ] || [ "$(id -u)" = 0 ]; then $SUDO chown root:root "$SBIN/aurora68-wifi-sync"; fi
+  WUSER="${AURORA68_USER:-${SUDO_USER:-$(id -un)}}"
+  SUDOERS_TMP="$(mktemp)"
+  trap 'rm -f "$TMP" "$SUDOERS_TMP"' EXIT
+  printf '# written by aurora68-install.sh: the picker (user %s) may hand the Pi'"'"'s Wi-Fi network to Aurora68, and nothing else\n%s ALL=(root) NOPASSWD: %s/aurora68-wifi-sync\n' "$WUSER" "$WUSER" "$SBIN" > "$SUDOERS_TMP"
+  if [ -z "${AURORA68_SKIP_VISUDO:-}" ] && command -v visudo >/dev/null 2>&1 && ! visudo -cf "$SUDOERS_TMP" >/dev/null 2>&1; then
+    echo "    the sudoers entry for $WUSER did not pass visudo: the Wi-Fi hand-over is not installed" >&2
+  elif $SUDO test -f "$SUDOERS_DIR/lisa-aurora68-wifi" && $SUDO cmp -s "$SUDOERS_TMP" "$SUDOERS_DIR/lisa-aurora68-wifi"; then
+    skip "sudoers entry (unchanged)"
+  else
+    $SUDO mkdir -p "$SUDOERS_DIR"
+    $SUDO cp "$SUDOERS_TMP" "$SUDOERS_DIR/lisa-aurora68-wifi"
+    $SUDO chmod 0440 "$SUDOERS_DIR/lisa-aurora68-wifi"
+    if [ -n "$SUDO" ] || [ "$(id -u)" = 0 ]; then $SUDO chown root:root "$SUDOERS_DIR/lisa-aurora68-wifi"; fi
+  fi
+else
+  echo "    $HELPER_SRC not found: the Wi-Fi hand-over is not installed" >&2
 fi
 sync
 echo "    Aurora68 is installed. The picker shows its AURORA68 card after the next launcher start (reboot)."
