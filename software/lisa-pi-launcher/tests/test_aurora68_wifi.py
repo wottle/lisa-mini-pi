@@ -145,6 +145,21 @@ def test_the_original_is_kept_once(tmp_path):
     assert (boot / "aurora68" / "backup" / "cmdline-before-wifi.txt").read_text() == CMDLINE
 
 
+def test_a_64_hex_digit_key_is_handed_over_as_it_is(tmp_path):
+    # Catches: refusing the form Raspberry Pi Imager saves, which Aurora68's Wi-Fi takes as the key itself.
+    key = "0123456789abcdef" * 4
+    boot, env = make_env(tmp_path, psk=key)
+    result = sync(env)
+    assert result.returncode == 0 and f'wifi.psk="{key}"' in cmdline_of(boot)
+    assert key not in result.stdout
+
+
+def test_a_refusal_says_the_length_but_never_the_password(tmp_path):
+    boot, env = make_env(tmp_path, psk="x" * 70)
+    result = sync(env)
+    assert "70 characters" in result.stdout and "x" * 10 not in result.stdout
+
+
 def test_an_open_network_gets_no_password_word(tmp_path):
     boot, env = make_env(tmp_path, keymgmt="", psk="")
     assert sync(env).returncode == 0
@@ -167,7 +182,9 @@ def test_a_saved_but_not_active_network_is_used(tmp_path):
     (dict(keymgmt="wpa-eap"), "wpa-eap"),
     (dict(psk='has"quote'), "double quote"),
     (dict(ssid='na"me'), "double quote"),
-    (dict(psk="short"), "8 to 63"),
+    (dict(psk="short"), "5 characters"),
+    (dict(psk="a" * 65), "65 characters"),
+    (dict(psk="g" * 64), "64 characters and not 64 hex"),
     (dict(ssid="x" * 33), "32 bytes"),
 ])
 def test_what_cannot_be_one_word_is_not_handed_over_and_the_file_is_untouched(tmp_path, kwargs, why):
