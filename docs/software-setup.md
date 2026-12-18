@@ -894,10 +894,14 @@ from LisaEm (§1), which runs as a program on Linux. The whole Pi restarts to
 get into Aurora68 and restarts again to get back, so it has its own card in
 the picker, "AURORA68", and its own ProFile; the two do not share a disk.
 
-**Status (2026-12-17): unit-tested, and run on my Pi 3B, where it works.**
-The launcher, the script and `provision.sh` have tests that run against a fake
-boot partition. I have not written down the individual bench checks, so
-everything below marked *to confirm* stays marked until I do.
+**Status (2026-12-18): unit-tested, and run on my Pi 3B and my Pi 4B, where it works.**
+The launcher, the scripts and `provision.sh` have tests that run against a fake
+boot partition. On the Pi 4B I have run it from the picker: the card restarts the
+Pi into Aurora68, the Lisa Office System runs, turning the Lisa off (from Lisa OS,
+or with the front-panel button) returns to the picker, and Aurora68 joins my
+Wi-Fi with the network the launcher handed it. I did not write down the
+individual bench checks one by one, so everything below marked *to confirm*
+stays marked until I do.
 
 ### Which boards
 
@@ -919,7 +923,13 @@ everything below marked *to confirm* stays marked until I do.
 1. On a computer, build the card folder from Aurora68's source with
    `tools/lisa/mkcard.sh` (its `docs/31-lisa-build.md` goes through the build,
    the ROMs and the disk). I do not commit Aurora68's kernel here.
-2. Copy that folder to the Pi and run
+2. **Before copying it, run `sh get-firmware.sh` inside that folder** (on that
+   computer, never on the Pi's `/boot/firmware`). It fetches the Wi-Fi firmware
+   Aurora68 needs, the pinned version with its SHA-256 checked (see "Wi-Fi"
+   below); the installer copies from that folder's `wifi-firmware/` only the
+   set for the Pi it runs on, and none of the Raspberry Pi boot files the script
+   also fetches. Skipping this step leaves the Wi-Fi unable to join.
+   Copy that folder to the Pi and run
    `~/lisa-mini-pi/scripts/provision.sh --aurora68-card ~/lisa-card`
    (the rest of `provision.sh` is as usual; without the flag nothing about
    Aurora68 is touched). It refuses on an unsupported board before it
@@ -996,9 +1006,28 @@ itself, with its own driver. What the setup does is hand it the Pi's network so 
   the Pi's NetworkManager files too). The helper never prints it.
 
 Status (2026-12-18): the scripts have unit tests against a fake NetworkManager and a fake boot
-partition. I have not run any of it on a Pi: not the sudoers entry from the kiosk, and not Aurora68's
-Wi-Fi driver with Linux's firmware files on a 3B+ or a Pi 4 (my Pi 3B and the Pi 4 I tested on have so
-far run with `wifi=off`).
+partition. On my Pi 4B, from the picker, the network was handed over and Aurora68's Wi-Fi joined it (the
+launcher's log says what was handed over, never the password). Not tried: a Pi 3 with Wi-Fi on, and a
+network that is open, or not WPA2-PSK.
+
+**If the Wi-Fi joins and everything is still slow, look at the DNS.** The FujiNet's fetches (Lisa Store) took
+about 20 seconds each on my network, with the Pi nearly idle. The first DNS server my router hands out
+answered from a different address than the one it was asked on, so a resolver that connects its UDP socket
+(Aurora68's, and Linux's: the same Pi, in Linux, took a flat 5 seconds for every lookup) drops the reply and
+waits out a timeout. Neither is a fault of the Pi: put a server that answers from its own address first in the
+router's DHCP list, or fix that server. To see it, add `lisa.logtime=on` to Aurora68's `cmdline.txt`: each
+line the FujiNet's card logs then starts with the time, and a fetch's `OPEN` to its `HTTP done` is its
+length. Aurora68's docs/08 item 199 has the measurements.
+
+### The front-panel button and its LED
+
+The wiring in section 2 (the button on GPIO17, the LED on GPIO18) also works inside Aurora68. Add
+`lisa.button=17,18` to `/boot/firmware/aurora68/cmdline.txt` (the installer does not add it: a Pi without
+that wiring would be driving two pins for nothing). A press then does what F10 does: Lisa OS puts everything
+away and turns itself off, and with `lisa.off=restart` the Pi returns to Linux and the picker; pressed while the
+Lisa is off, the Lisa starts. The LED is lit while the Lisa is on. On my Pi 4B the button was lit while the Lisa
+ran and pressing it shut the Lisa down. Not tried: a Pi 3, or a press while the Lisa is off. Aurora68's
+docs/08 item 198 has the rest (a button to ground and an LED to 3.3 V are `lisa.button=27l,22l`).
 
 ### To confirm on the bench
 

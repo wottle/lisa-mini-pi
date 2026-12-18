@@ -101,13 +101,16 @@ launch. Once inside an emulator, shut it down from the guest OS itself
 
 **Verified so far** (this entry added 2026-12-17):
 
-- **Aurora68 as a seventh card.** An "AURORA68" card that restarts a Pi 3
-  into Aurora68's bare-metal Lisa (a one-shot `tryboot` restart), installed by
-  `provision.sh --aurora68-card`. I have run it on my Pi 3B and it works. I
-  did not record the individual checks (the one-shot restart, the way back, the
-  polkit rule), so the detail in `docs/software-setup.md` §11 is still marked
-  "to confirm" until I do. The Pi 4B is supported as of 2026-12-18 with the kernel of Aurora68's `pi4`
-  branch (tried by hand, not yet from the picker); not the Pi 400 or the CM4, and not the Pi 5.
+- **Aurora68 as a seventh card.** An "AURORA68" card that restarts a Pi into
+  Aurora68's bare-metal Lisa (a one-shot `tryboot` restart), installed by
+  `provision.sh --aurora68-card`. I have run it from the picker on my Pi 4B
+  (2026-12-18) and, before that, my Pi 3B: it restarts into the Lisa, turning the
+  Lisa off (Lisa OS, or the lit front-panel button) returns to the picker, and
+  Aurora68 joins my Wi-Fi with the network the launcher hands it at each launch.
+  The Pi 4B needs the kernel of Aurora68's `pi4` branch (USB, the card reader,
+  Wi-Fi) and its monitor on HDMI0; not the Pi 400, the CM4 or the Pi 5. Not tried:
+  Wi-Fi on a Pi 3, and the individual bench checks are not written down one by one.
+  See `docs/software-setup.md` §11.
 
 - **Fresh install on a Pi 4 (2 GB), 2026-11-23.** `provision.sh` run from a
   blank card (Raspberry Pi OS Lite 64-bit, user name `admin`), then my own
