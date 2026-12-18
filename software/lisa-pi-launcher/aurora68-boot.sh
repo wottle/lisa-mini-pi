@@ -29,7 +29,8 @@
 #
 # Overrides for tests: AURORA68_BOOT (the boot partition), AURORA68_MODEL_FILE,
 # AURORA68_REBOOT_CMD (default: systemctl reboot --reboot-argument="0 tryboot"),
-# AURORA68_LOG, AURORA68_WIFI_SYNC (the helper), AURORA68_SUDO (default "sudo -n"; empty to run it directly).
+# AURORA68_LOG, AURORA68_WIFI_SYNC and AURORA68_RESTART_HELPER (the two root helpers), AURORA68_SUDO (default
+# "sudo -n"; empty to run them directly).
 set -uo pipefail
 
 BOOT="${AURORA68_BOOT:-/boot/firmware}"
@@ -80,16 +81,23 @@ else
   log "wifi: $WIFI_SYNC is not installed: Aurora68 keeps the network its cmdline.txt has"
 fi
 
+# The restart: through system/aurora68-restart (root's: systemd 257's systemctl writes the reboot parameter file
+# itself, and an ordinary user is refused), else, where that is not installed, systemctl as this user (older systemd
+# asks logind, and polkit decides).
+RESTART_HELPER="${AURORA68_RESTART_HELPER:-/usr/local/sbin/aurora68-restart}"
 if [ -n "${AURORA68_REBOOT_CMD:-}" ]; then
   read -r -a REBOOT_CMD <<< "$AURORA68_REBOOT_CMD"
+elif [ -x "$RESTART_HELPER" ]; then
+  read -r -a REBOOT_SUDO <<< "${AURORA68_SUDO-sudo -n}"
+  REBOOT_CMD=(${REBOOT_SUDO[@]+"${REBOOT_SUDO[@]}"} "$RESTART_HELPER")
 else
   REBOOT_CMD=(systemctl reboot --reboot-argument="0 tryboot")
 fi
 
 sync
 log "restarting into Aurora68: ${REBOOT_CMD[*]}"
-if ! "${REBOOT_CMD[@]}"; then
-  refuse "the restart command failed: ${REBOOT_CMD[*]}"
+if ! restart_out="$("${REBOOT_CMD[@]}" 2>&1)"; then
+  refuse "the restart command failed: ${REBOOT_CMD[*]}: ${restart_out:-no message}"
 fi
 log "restart queued"
 exit 0

@@ -971,7 +971,7 @@ itself, with its own driver. What the setup does is hand it the Pi's network so 
 
 - **The network, before every restart.** `aurora68-boot.sh` runs `aurora68-wifi-sync` (root's; the
   installer puts it in `/usr/local/sbin` with a sudoers entry for that one command, for the user who runs
-  the picker). It reads the Wi-Fi connection NetworkManager has up (else the first saved one) and writes
+  the picker, as is `aurora68-restart`). It reads the Wi-Fi connection NetworkManager has up (else the first saved one) and writes
   `wifi.ssid="NAME" wifi.psk="PASSWORD" wifi.country=XX` into Aurora68's `cmdline.txt`, replacing what was
   there and removing `wifi=off`. Every other word and its spacing is kept; the first version of the file is
   saved once as `aurora68/backup/cmdline-before-wifi.txt`; Linux's own `cmdline.txt` is never touched. A
@@ -987,7 +987,7 @@ itself, with its own driver. What the setup does is hand it the Pi's network so 
 - **The password is in plain text** on the boot partition, readable by anyone who has the card (it is in
   the Pi's NetworkManager files too). The helper never prints it.
 
-Status (2026-12-18): the three scripts have unit tests against a fake NetworkManager and a fake boot
+Status (2026-12-18): the scripts have unit tests against a fake NetworkManager and a fake boot
 partition. I have not run any of it on a Pi: not the sudoers entry from the kiosk, and not Aurora68's
 Wi-Fi driver with Linux's firmware files on a 3B+ or a Pi 4 (my Pi 3B and the Pi 4 I tested on have so
 far run with `wifi=off`).
@@ -995,17 +995,21 @@ far run with `wifi=off`).
 ### To confirm on the bench
 
 That a Pi 3's firmware honours `0 tryboot` (Raspberry Pi's documentation
-describes it for the Pi 4 and 5 bootloader and does not say); that
-`os_prefix` also applies to `cmdline.txt`, the initramfs and the DTB (if not,
-`tryboot.txt` needs explicit `kernel=aurora68/kernel8.img` and so on); that
-Aurora68 runs under Raspberry Pi OS's newer firmware; and that the kiosk user
-may restart with an argument. For that last one `system/10-lisa-launcher-power.rules`
-also allows `org.freedesktop.login1.set-reboot-parameter`. On a Pi 4 running
-trixie (systemd 257, 2026-12-16) `pkaction` shows that action exists ("Set the
-reboot reason in the kernel") and needs authentication unless the session is
-active, so the rule is needed; I have not yet tried a restart with an argument
-from the kiosk. If it is still refused, a root helper with a sudoers entry is
-the fallback.
+describes it for the Pi 4 and 5 bootloader and does not say; it has since worked
+on my Pi 3B and on my Pi 4B); that `os_prefix` also applies to `cmdline.txt`, the
+initramfs and the DTB (it did, on both); and that Aurora68 runs under Raspberry
+Pi OS's newer firmware (it did on both).
+
+**The restart from the kiosk, found on the Pi 4 on 2026-12-18:** systemd 257's
+`systemctl reboot --reboot-argument=...` writes `/run/systemd/reboot-param`
+itself, as whoever runs it, and an ordinary user is refused ("Failed to write
+reboot parameter file: Permission denied"), whatever polkit allows. So the
+picker runs a small root helper, `aurora68-restart`, through a sudoers entry
+for that one command (installed by `aurora68-install.sh`, with the Wi-Fi helper
+in the same sudoers file). The polkit rule's `set-reboot-parameter` line is not
+what makes it work and can stay; `aurora68-boot.sh` falls back to plain
+`systemctl` where the helper is not installed. The log, `~/aurora68-boot.log`,
+now says why a restart failed.
 
 And the Wi-Fi's: that `sudo -n aurora68-wifi-sync` works from the kiosk's session, and that
 Aurora68 joins with the firmware copied from Linux.

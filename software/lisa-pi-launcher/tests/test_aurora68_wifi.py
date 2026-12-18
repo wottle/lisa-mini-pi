@@ -13,6 +13,7 @@ LAUNCHER = Path(__file__).resolve().parent.parent
 REPO = LAUNCHER.parents[1]
 HELPER = LAUNCHER / "system" / "aurora68-wifi-sync"
 BOOT_SCRIPT = LAUNCHER / "aurora68-boot.sh"
+RESTART = LAUNCHER / "system" / "aurora68-restart"
 INSTALL = REPO / "scripts" / "aurora68-install.sh"
 
 CMDLINE = "enable_cache debug mac.board=solo mac.cpu=lisa lisa.speed=4 bt=off wifi=off lisa.ram=128\n"
@@ -357,8 +358,11 @@ def test_the_helper_and_its_one_command_sudoers_entry_are_installed(tmp_path):
     entry = (tmp_path / "sudoers.d" / "lisa-aurora68-wifi").read_text()
     assert f"kiosk ALL=(root) NOPASSWD: {tmp_path / 'sbin'}/aurora68-wifi-sync" in entry
     assert stat.S_IMODE((tmp_path / "sudoers.d" / "lisa-aurora68-wifi").stat().st_mode) == 0o440
-    # one command and nothing else: no wildcard, no ALL commands
-    assert entry.count("NOPASSWD") == 1 and "NOPASSWD: ALL" not in entry and "*" not in entry
+    assert f"kiosk ALL=(root) NOPASSWD: {tmp_path / 'sbin'}/aurora68-restart" in entry
+    restart = tmp_path / "sbin" / "aurora68-restart"
+    assert restart.read_bytes() == RESTART.read_bytes() and restart.stat().st_mode & 0o111
+    # two named commands and nothing else: no wildcard, no ALL commands, no arguments
+    assert entry.count("NOPASSWD") == 2 and "NOPASSWD: ALL" not in entry and "*" not in entry
 
 
 def test_installing_again_changes_nothing(tmp_path):
@@ -370,3 +374,90 @@ def test_installing_again_changes_nothing(tmp_path):
     after = {p: p.stat().st_mtime_ns for p in stamp}
     changed = [str(p.name) for p in stamp if stamp[p] != after[p]]
     assert changed == [], changed
+
+
+# -- the root restart helper ---------------------------------------------------------------------
+
+def restart_env(tmp_path, files=True):
+    boot = tmp_path / "boot"
+    (boot / "aurora68").mkdir(parents=True)
+    if files:
+        (boot / "tryboot.txt").write_text("os_prefix=aurora68/\n")
+        (boot / "aurora68" / "kernel8.img").write_text("K")
+    ran = tmp_path / "ran"
+    fake = tmp_path / "fake-reboot"
+    fake.write_text(f'#!/bin/sh\necho "$@" >> "{ran}"\n')
+    fake.chmod(0o755)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "sync").write_text("#!/bin/sh\n")
+    (bindir / "sync").chmod(0o755)
+    env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}", AURORA68_BOOT=str(boot),
+               AURORA68_REBOOT_CMD=f"{fake} reboot-now")
+    return env, ran
+
+
+def test_the_restart_helper_is_executable():
+    assert os.access(RESTART, os.X_OK)
+
+
+def test_the_restart_helper_restarts_when_aurora68_is_in_place(tmp_path):
+    env, ran = restart_env(tmp_path)
+    result = subprocess.run([str(RESTART)], env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    assert ran.read_text().split() == ["reboot-now"]
+
+
+def test_the_restart_helper_ignores_what_it_is_called_with(tmp_path):
+    # Catches: a way to run something else as root through the sudoers entry.
+    env, ran = restart_env(tmp_path)
+    subprocess.run([str(RESTART), "poweroff", "--force"], env=env, capture_output=True, text=True, timeout=20)
+    assert ran.read_text().split() == ["reboot-now"]
+
+
+@pytest.mark.parametrize("missing", ["tryboot.txt", "aurora68/kernel8.img"])
+def test_the_restart_helper_refuses_without_aurora68_and_restarts_nothing(tmp_path, missing):
+    # Catches: restarting into a boot that will not find its files.
+    env, ran = restart_env(tmp_path)
+    (Path(env["AURORA68_BOOT"]) / missing).unlink()
+    result = subprocess.run([str(RESTART)], env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1 and missing in result.stderr
+    assert not ran.exists()
+
+
+def test_the_default_restart_is_the_one_shot_tryboot_with_a_fixed_argument():
+    text = RESTART.read_text()
+    assert 'systemctl reboot --reboot-argument="0 tryboot"' in text
+
+
+def test_the_launcher_script_restarts_through_the_helper_when_it_is_installed(tmp_path):
+    env, restarts, log = boot_script_env(tmp_path, None)
+    env.pop("AURORA68_REBOOT_CMD")
+    helper = tmp_path / "restart-helper"
+    helper.write_text(f'#!/bin/sh\necho "helper ran" >> "{tmp_path}/helper.ran"\n')
+    helper.chmod(0o755)
+    env["AURORA68_RESTART_HELPER"] = str(helper)
+    result = subprocess.run([str(BOOT_SCRIPT)], env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "helper.ran").read_text() == "helper ran\n"
+
+
+def test_a_failed_restart_logs_the_reason_it_gave(tmp_path):
+    # Catches: "the restart command failed" with nothing else, which hid a permission error on a Pi 4.
+    env, restarts, log = boot_script_env(tmp_path, None)
+    env.pop("AURORA68_REBOOT_CMD")
+    helper = tmp_path / "restart-helper"
+    helper.write_text('#!/bin/sh\necho "Failed to write reboot parameter file: Permission denied" >&2\nexit 1\n')
+    helper.chmod(0o755)
+    env["AURORA68_RESTART_HELPER"] = str(helper)
+    result = subprocess.run([str(BOOT_SCRIPT)], env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1
+    assert "Permission denied" in result.stderr and "Permission denied" in log.read_text()
+
+
+def test_a_saved_network_without_a_password_says_why(tmp_path):
+    # nmcli gives no password for a connection kept only for the user who set it up (psk-flags 1)
+    boot, env = make_env(tmp_path, psk="")
+    result = sync(env)
+    assert result.returncode == 0 and "gave no password" in result.stdout and "psk-flags" in result.stdout
+    assert cmdline_of(boot) == CMDLINE

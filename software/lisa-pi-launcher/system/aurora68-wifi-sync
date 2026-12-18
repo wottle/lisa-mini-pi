@@ -52,7 +52,13 @@ keymgmt=$(field 802-11-wireless-security.key-mgmt)
 psk=""
 case "$keymgmt" in
   "") ;;                                              # an open network
-  wpa-psk) psk=$(field 802-11-wireless-security.psk) ;;
+  wpa-psk)
+    psk=$(field 802-11-wireless-security.psk)
+    if [ -z "$psk" ]; then
+      flags=$(field 802-11-wireless-security.psk-flags)
+      say "nmcli gave no password for the saved network (psk-flags ${flags:-unknown}: 0 saved for all users, 1 kept only for the user who set it up, 2 asked every time, 4 not required): not handed over"
+      exit 0
+    fi ;;
   *) say "the saved network uses '$keymgmt', not WPA2-PSK: not handed over"; exit 0 ;;
 esac
 country=$("$IW" reg get 2>/dev/null | awk '/^country /{c=substr($2,1,2); if (c ~ /^[A-Z][A-Z]$/ && c != "00") {print c; exit}}')

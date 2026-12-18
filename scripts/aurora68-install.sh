@@ -36,7 +36,8 @@
 # from /boot/firmware/wifi-firmware/. Two things are installed for that: the chip's firmware, copied from
 # Linux's own /lib/firmware (not from the card folder, and never with Aurora68's get-firmware.sh), and
 # system/aurora68-wifi-sync in /usr/local/sbin with a sudoers entry for that one command, which
-# aurora68-boot.sh runs before every restart to hand the Pi's Wi-Fi network over (see that file).
+# aurora68-boot.sh runs before every restart to hand the Pi's Wi-Fi network over (see that file); and
+# system/aurora68-restart, the one-shot restart itself, in the same place with its own sudoers entry.
 #
 # Overrides for tests: AURORA68_BOOT (default /boot/firmware), AURORA68_MODEL_FILE
 # (default /proc/device-tree/model), SUDO (default sudo; empty to run unprivileged),
@@ -170,23 +171,35 @@ case "$FWCHIP" in
     fw_copy brcmfmac43430-sdio.txt "brcm/brcmfmac43430-sdio.$FWBOARD.txt" brcm/brcmfmac43430-sdio.txt ;;
 esac
 
-# The Wi-Fi hand-over: the helper, root's, and a sudoers entry for it alone, for the user who runs the picker.
-HELPER_SRC="$HERE/../software/lisa-pi-launcher/system/aurora68-wifi-sync"
-if [ -f "$HELPER_SRC" ]; then
-  $SUDO mkdir -p "$SBIN"
-  if $SUDO test -f "$SBIN/aurora68-wifi-sync" && $SUDO cmp -s "$HELPER_SRC" "$SBIN/aurora68-wifi-sync"; then
-    skip "$SBIN/aurora68-wifi-sync (unchanged)"
-  else
-    $SUDO cp "$HELPER_SRC" "$SBIN/aurora68-wifi-sync"
+# The two root helpers, and a sudoers entry for each by name, for the user who runs the picker:
+# aurora68-wifi-sync (hands the Pi's Wi-Fi network over) and aurora68-restart (the one-shot restart: systemd 257's
+# systemctl writes the reboot parameter file itself, so an ordinary user cannot do it).
+HELPERS="aurora68-wifi-sync aurora68-restart"
+HELPER_DIR="$HERE/../software/lisa-pi-launcher/system"
+WUSER="${AURORA68_USER:-${SUDO_USER:-$(id -un)}}"
+SUDOERS_TMP="$(mktemp)"
+trap 'rm -f "$TMP" "$SUDOERS_TMP"' EXIT
+printf '# written by aurora68-install.sh: the picker (user %s) may run these two helpers, and nothing else\n' "$WUSER" > "$SUDOERS_TMP"
+HELPERS_OK=1
+for h in $HELPERS; do
+  if [ ! -f "$HELPER_DIR/$h" ]; then
+    echo "    $HELPER_DIR/$h not found: Aurora68's $h is not installed" >&2
+    HELPERS_OK=0
+    continue
   fi
-  $SUDO chmod 0755 "$SBIN/aurora68-wifi-sync"
-  if [ -n "$SUDO" ] || [ "$(id -u)" = 0 ]; then $SUDO chown root:root "$SBIN/aurora68-wifi-sync"; fi
-  WUSER="${AURORA68_USER:-${SUDO_USER:-$(id -un)}}"
-  SUDOERS_TMP="$(mktemp)"
-  trap 'rm -f "$TMP" "$SUDOERS_TMP"' EXIT
-  printf '# written by aurora68-install.sh: the picker (user %s) may hand the Pi'"'"'s Wi-Fi network to Aurora68, and nothing else\n%s ALL=(root) NOPASSWD: %s/aurora68-wifi-sync\n' "$WUSER" "$WUSER" "$SBIN" > "$SUDOERS_TMP"
+  $SUDO mkdir -p "$SBIN"
+  if $SUDO test -f "$SBIN/$h" && $SUDO cmp -s "$HELPER_DIR/$h" "$SBIN/$h"; then
+    skip "$SBIN/$h (unchanged)"
+  else
+    $SUDO cp "$HELPER_DIR/$h" "$SBIN/$h"
+  fi
+  $SUDO chmod 0755 "$SBIN/$h"
+  if [ -n "$SUDO" ] || [ "$(id -u)" = 0 ]; then $SUDO chown root:root "$SBIN/$h"; fi
+  printf '%s ALL=(root) NOPASSWD: %s/%s\n' "$WUSER" "$SBIN" "$h" >> "$SUDOERS_TMP"
+done
+if [ "$HELPERS_OK" = 1 ]; then
   if [ -z "${AURORA68_SKIP_VISUDO:-}" ] && command -v visudo >/dev/null 2>&1 && ! visudo -cf "$SUDOERS_TMP" >/dev/null 2>&1; then
-    echo "    the sudoers entry for $WUSER did not pass visudo: the Wi-Fi hand-over is not installed" >&2
+    echo "    the sudoers entry for $WUSER did not pass visudo: the helpers are not usable by the picker" >&2
   elif $SUDO test -f "$SUDOERS_DIR/lisa-aurora68-wifi" && $SUDO cmp -s "$SUDOERS_TMP" "$SUDOERS_DIR/lisa-aurora68-wifi"; then
     skip "sudoers entry (unchanged)"
   else
@@ -195,8 +208,6 @@ if [ -f "$HELPER_SRC" ]; then
     $SUDO chmod 0440 "$SUDOERS_DIR/lisa-aurora68-wifi"
     if [ -n "$SUDO" ] || [ "$(id -u)" = 0 ]; then $SUDO chown root:root "$SUDOERS_DIR/lisa-aurora68-wifi"; fi
   fi
-else
-  echo "    $HELPER_SRC not found: the Wi-Fi hand-over is not installed" >&2
 fi
 sync
 echo "    Aurora68 is installed. The picker shows its AURORA68 card after the next launcher start (reboot)."
