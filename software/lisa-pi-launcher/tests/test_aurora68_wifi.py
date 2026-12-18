@@ -72,6 +72,29 @@ def test_the_network_goes_into_cmdline_and_wifi_off_goes_out(tmp_path):
                                 'wifi.ssid="Home Net" wifi.psk="correct horse" wifi.country=US\n')
 
 
+def test_it_warns_when_the_password_lands_in_a_file_every_user_can_read(tmp_path):
+    # The boot partition is mounted world-readable; the log says so rather than leaving it unsaid.
+    boot, env = make_env(tmp_path)
+    (boot / "aurora68" / "cmdline.txt").chmod(0o644)
+    result = sync(env)
+    assert "WARNING" in result.stdout and "every user" in result.stdout
+    assert "correct horse" not in result.stdout
+    again = sync(env)                                  # unchanged: still said
+    assert "unchanged" in again.stdout and "WARNING" in again.stdout
+
+
+def test_it_is_quiet_when_only_the_owner_can_read_the_file(tmp_path):
+    boot, env = make_env(tmp_path)
+    (boot / "aurora68" / "cmdline.txt").chmod(0o600)
+    assert "WARNING" not in sync(env).stdout
+
+
+def test_an_open_network_has_no_password_to_warn_about(tmp_path):
+    boot, env = make_env(tmp_path, keymgmt="", psk="")
+    (boot / "aurora68" / "cmdline.txt").chmod(0o644)
+    assert "WARNING" not in sync(env).stdout
+
+
 def test_the_password_is_never_printed(tmp_path):
     # Catches: the password in the launcher's log, which is a file in the user's home.
     boot, env = make_env(tmp_path, psk="s3cret-pass-phrase")

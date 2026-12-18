@@ -20,7 +20,9 @@
 # character in it, a name over 32 bytes, a password not 8 to 63). Exit 1: it could not write.
 #
 # Aurora68 reads these words at its start (alice_net.c). The password sits in plain text on the
-# boot partition, readable by anyone who has the card.
+# boot partition, readable by anyone who has the card, and, as Raspberry Pi OS mounts that partition, by
+# every user on the running Pi: when the file can be read by others, this says so (aurora68-boot.sh puts
+# it in ~/aurora68-boot.log).
 #
 # Overrides for tests: AURORA68_BOOT (default /boot/firmware), NMCLI, IW.
 set -u
@@ -128,6 +130,8 @@ new_text = (kept + " " if kept else "") + " ".join(words)
 new = new_text + "\n" + rest if "\n" in raw else new_text + "\n"
 if new == raw:
     print("aurora68-wifi-sync: already as the Pi's network is: unchanged")
+    if not is_open and os.stat(path).st_mode & 0o004:
+        print("aurora68-wifi-sync: WARNING: the password is in " + path + ", which every user on this Pi can read")
     sys.exit(0)
 tmp = path + ".new"
 try:
@@ -135,10 +139,17 @@ try:
         f.write(new.encode("utf-8", "surrogateescape"))
         f.flush()
         os.fsync(f.fileno())
+    try:
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)      # the new file keeps the old one's permissions, never more open
+    except OSError:
+        pass                                                # a FAT mount has one mode for everything
     os.replace(tmp, path)
 except OSError as e:
     print(f"aurora68-wifi-sync: could not write {path}: {e}")
     sys.exit(1)
 print(f"aurora68-wifi-sync: the Pi's network {ssid!r} handed to Aurora68"
       + (" (open network)" if is_open else "") + (f", country {country}" if country else ""))
+if not is_open and os.stat(path).st_mode & 0o004:
+    print("aurora68-wifi-sync: WARNING: the password is now in " + path + ", which every user on this Pi can read "
+          "(the boot partition is mounted that way); NetworkManager keeps it where only root can")
 PY
