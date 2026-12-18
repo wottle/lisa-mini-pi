@@ -47,15 +47,18 @@ refuse() {
   exit 1
 }
 
-# Boards Aurora68's Lisa mode runs on. Pi 3: tested on a 3A+ by its author; the
-# 3B and 3B+ are listed there as not yet tried. Add the Pi 4B here once its USB
-# and SD card work is merged in Aurora68 (until then it cannot read the card or
-# the USB-A ports). The Pi 5 has no Aurora68 support.
+# Boards Aurora68's Lisa mode runs on. Pi 3: tested on a 3A+ by its author, and
+# on a 3B by the owner of this repo. Pi 4B: the kernel of Aurora68's `pi4` branch
+# (USB keyboard and mouse through the VL805, the card through EMMC2) reached the
+# Lisa Office System desktop on the owner's Pi 4B (2026-12-18); a kernel without
+# that work cannot read the card or the USB-A ports, and the picker cannot tell
+# which kernel is installed. The Pi 400 and the CM4 have the same chips but have
+# not been tried; the Pi 5 has no Aurora68 support.
 MODEL="$(tr -d '\0' < "$MODEL_FILE" 2>/dev/null || true)"
 case "$MODEL" in
-  "Raspberry Pi 3 Model B"*|"Raspberry Pi 3 Model A Plus"*) ;;
+  "Raspberry Pi 3 Model B"*|"Raspberry Pi 3 Model A Plus"*|"Raspberry Pi 4 Model B"*) ;;
   "") refuse "cannot read the board model from $MODEL_FILE" ;;
-  *) refuse "this board ($MODEL) is not supported by Aurora68 yet; supported: Raspberry Pi 3 Model B, B+ and A+" ;;
+  *) refuse "this board ($MODEL) is not supported by Aurora68 yet; supported: Raspberry Pi 3 Model B, B+ and A+, and Raspberry Pi 4 Model B" ;;
 esac
 
 log "script start on: $MODEL"

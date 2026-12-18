@@ -271,6 +271,16 @@ def test_the_script_is_executable():
     assert os.access(SCRIPT, os.X_OK)
 
 
+@pytest.mark.parametrize("model", ["Raspberry Pi 3 Model B Plus Rev 1.3", "Raspberry Pi 3 Model A Plus Rev 1.0",
+                                   "Raspberry Pi 3 Model B Rev 1.2", "Raspberry Pi 4 Model B Rev 1.1"])
+def test_every_supported_board_restarts(tmp_path, model):
+    # Catches: a supported board refused (the Pi 4B joined on 2026-12-18).
+    env, restart_log = boot_env(tmp_path, model)
+    result = run_script(env)
+    assert result.returncode == 0, result.stderr
+    assert restart_log.read_text().split() == ["reboot", "0-tryboot"]
+
+
 def test_on_a_supported_board_with_everything_in_place_it_restarts_once(tmp_path):
     # Catches: the one-shot restart not being asked for, or asked for twice.
     env, restart_log = boot_env(tmp_path, "Raspberry Pi 3 Model B Plus Rev 1.3")
@@ -281,12 +291,13 @@ def test_on_a_supported_board_with_everything_in_place_it_restarts_once(tmp_path
 
 @pytest.mark.parametrize("model", [
     "Raspberry Pi 5 Model B Rev 1.0",
-    "Raspberry Pi 4 Model B Rev 1.5",  # until Aurora68's Pi 4 USB and SD work lands
+    "Raspberry Pi 400 Rev 1.0",  # the Pi 4's chips, never tried
+    "Raspberry Pi Compute Module 4 Rev 1.0",
     "Raspberry Pi Zero 2 W Rev 1.0",
 ])
 def test_it_refuses_a_board_aurora68_does_not_support_and_restarts_nothing(tmp_path, model):
-    # Catches: restarting a Pi 4 or Pi 5 into something that cannot read its
-    # card or has no support at all.
+    # Catches: restarting a Pi 400, a CM4 or a Pi 5 into something that has not been
+    # tried there or has no support at all.
     env, restart_log = boot_env(tmp_path, model)
     result = run_script(env)
     assert result.returncode == 1

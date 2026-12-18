@@ -48,9 +48,9 @@
 #                                   # mode (step 11.5): DIR is the folder that
 #                                   # Aurora68's tools/lisa/mkcard.sh made (or
 #                                   # an unpacked release zip). Adds the
-#                                   # picker's AURORA68 card. Pi 3 only for now
-#                                   # (Pi 4 waits on Aurora68's USB and SD
-#                                   # work; no Pi 5 support). Without the flag
+#                                   # picker's AURORA68 card. Pi 3 and Pi 4B (the
+#                                   # Pi 4 needs Aurora68's pi4 kernel; no Pi 400,
+#                                   # CM4 or Pi 5). Without the flag
 #                                   # nothing about Aurora68 is touched. See
 #                                   # docs/software-setup.md section 11.
 #

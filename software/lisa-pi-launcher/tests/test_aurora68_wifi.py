@@ -237,6 +237,7 @@ def test_without_the_helper_installed_it_restarts_and_says_so(tmp_path):
 
 PI3_PLUS = "Raspberry Pi 3 Model B Plus Rev 1.3"
 PI3_B = "Raspberry Pi 3 Model B Rev 1.2"
+PI4_B = "Raspberry Pi 4 Model B Rev 1.1"
 
 
 def install_env(tmp_path, model=PI3_PLUS, firmware=True):
@@ -254,6 +255,7 @@ def install_env(tmp_path, model=PI3_PLUS, firmware=True):
     (boot / "cmdline.txt").write_text("console=tty1\n")
     (boot / "bcm2710-rpi-3-b-plus.dtb").write_text("D")
     (boot / "bcm2710-rpi-3-b.dtb").write_text("D")
+    (boot / "bcm2711-rpi-4-b.dtb").write_text("D")
     fw = tmp_path / "lib-firmware"
     if firmware:
         (fw / "cypress").mkdir(parents=True)
@@ -261,6 +263,7 @@ def install_env(tmp_path, model=PI3_PLUS, firmware=True):
         (fw / "cypress" / "cyfmac43455-sdio-standard.bin").write_text("FW455")
         (fw / "cypress" / "cyfmac43455-sdio.clm_blob").write_text("CLM455")
         (fw / "brcm" / "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.txt").write_text("NVRAM455")
+        (fw / "brcm" / "brcmfmac43455-sdio.raspberrypi,4-model-b.txt").write_text("NVRAM455-PI4")
         (fw / "cypress" / "cyfmac43430-sdio.bin").write_text("FW430")
         (fw / "cypress" / "cyfmac43430-sdio.clm_blob").write_text("CLM430")
         (fw / "brcm" / "brcmfmac43430-sdio.raspberrypi,3-model-b.txt").write_text("NVRAM430")
@@ -294,6 +297,14 @@ def test_the_chips_firmware_is_copied_from_linux_under_the_names_the_kernel_read
     assert not (wf / "brcmfmac43455-sdio.txt").is_symlink()
     assert not (wf / "from-the-card.bin").exists(), "the card folder's own firmware must never be copied"
     assert not (boot / "get-firmware.sh").exists() and not (boot / "aurora68" / "get-firmware.sh").exists()
+
+
+def test_a_pi_4b_gets_the_43455_set_with_its_own_nvram_file(tmp_path):
+    card, boot, env = install_env(tmp_path, model=PI4_B)
+    assert install(env, card).returncode == 0
+    wf = boot / "wifi-firmware"
+    assert (wf / "cyfmac43455-sdio-standard.bin").read_text() == "FW455"
+    assert (wf / "brcmfmac43455-sdio.txt").read_text() == "NVRAM455-PI4"
 
 
 def test_a_pi_3b_gets_the_43430_set(tmp_path):

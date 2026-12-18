@@ -61,15 +61,16 @@ die() { echo "aurora68-install: $*" >&2; exit 1; }
 MODE="$1"; CARD="$2"
 case "$MODE" in check|install) ;; *) die "usage: $0 check|install DIR" ;; esac
 
-# Boards Aurora68's Lisa mode runs on, each with its own device tree file. The
-# Pi 4B joins once Aurora68's Pi 4 USB and SD card work is merged (until then it
-# cannot read the card or the USB-A ports); the Pi 5 has no Aurora68 support.
+# Boards Aurora68's Lisa mode runs on, each with its own device tree file. The Pi 4B needs the kernel of
+# Aurora68's `pi4` branch (its USB and its card reader; an older kernel starts and cannot read either). The
+# Pi 400 and the CM4 have the same chips and are not tried; the Pi 5 has no Aurora68 support.
 MODEL="$(tr -d '\0' < "$MODEL_FILE" 2>/dev/null || true)"
 case "$MODEL" in
   "Raspberry Pi 3 Model B Plus"*) DTB=bcm2710-rpi-3-b-plus.dtb; FWCHIP=43455; FWBOARD=raspberrypi,3-model-b-plus ;;
   "Raspberry Pi 3 Model A Plus"*) DTB=bcm2710-rpi-3-a-plus.dtb; FWCHIP=43455; FWBOARD=raspberrypi,3-model-a-plus ;;
   "Raspberry Pi 3 Model B"*) DTB=bcm2710-rpi-3-b.dtb; FWCHIP=43430; FWBOARD=raspberrypi,3-model-b ;;
-  *) die "this board (${MODEL:-unknown}) is not supported by Aurora68 yet. Supported: Raspberry Pi 3 Model B, B+ and A+. Run again without --aurora68-card." ;;
+  "Raspberry Pi 4 Model B"*) DTB=bcm2711-rpi-4-b.dtb; FWCHIP=43455; FWBOARD=raspberrypi,4-model-b ;;
+  *) die "this board (${MODEL:-unknown}) is not supported by Aurora68 yet. Supported: Raspberry Pi 3 Model B, B+ and A+, and Raspberry Pi 4 Model B. Run again without --aurora68-card." ;;
 esac
 
 for f in kernel8.img cmdline.txt config.txt aurora68.cpio; do

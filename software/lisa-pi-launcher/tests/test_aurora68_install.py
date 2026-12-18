@@ -36,6 +36,7 @@ def make(tmp_path, model=PI3):
     (boot / "cmdline.txt").write_bytes(LINUX_CMDLINE)
     (boot / "start4.elf").write_bytes(b"LINUX-FIRMWARE")
     (boot / "bcm2710-rpi-3-b-plus.dtb").write_bytes(b"DTB-3B+")
+    (boot / "bcm2711-rpi-4-b.dtb").write_bytes(b"DTB-4B")
     model_file = tmp_path / "model"
     model_file.write_bytes(model.encode() + b"\0")
     # a no-op sync: the real one flushes every disk on the machine and is slow
@@ -67,13 +68,14 @@ def test_the_script_is_executable():
 
 @pytest.mark.parametrize("model", [
     "Raspberry Pi 5 Model B Rev 1.0",
-    "Raspberry Pi 4 Model B Rev 1.5",
+    "Raspberry Pi 400 Rev 1.0",              # the Pi 4's chips, never tried
+    "Raspberry Pi Compute Module 4 Rev 1.0",
     "Raspberry Pi Zero 2 W Rev 1.0",
 ])
 @pytest.mark.parametrize("mode", ["check", "install"])
 def test_an_unsupported_board_is_refused_and_nothing_is_written(tmp_path, model, mode):
-    # Catches: installing Aurora68 on a Pi that cannot run it (Pi 4 until its
-    # USB and SD work lands; Pi 5 has no support).
+    # Catches: installing Aurora68 on a Pi it has not been tried on (the 400 and
+    # the CM4) or that has no support at all (Pi 5).
     card, boot, env = make(tmp_path, model)
     before = snapshot(boot)
     result = run(env, mode, card)
@@ -205,3 +207,13 @@ def test_a_card_folder_with_an_empty_licenses_folder_still_installs(tmp_path):
         f.unlink()
     result = run(env, "install", card)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_pi_4b_is_supported_and_gets_its_own_device_tree(tmp_path):
+    # Catches: the Pi 4 refused (it runs Aurora68's Lisa with the pi4 kernel), or given a Pi 3's device tree.
+    card, boot, env = make(tmp_path, "Raspberry Pi 4 Model B Rev 1.1")
+    assert run(env, "check", card).returncode == 0
+    result = run(env, "install", card)
+    assert result.returncode == 0, result.stderr
+    assert (boot / "aurora68" / "bcm2711-rpi-4-b.dtb").read_bytes() == b"DTB-4B"
+    assert not list((boot / "aurora68").glob("bcm2710*"))

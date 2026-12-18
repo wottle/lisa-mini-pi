@@ -903,9 +903,15 @@ everything below marked *to confirm* stays marked until I do.
 
 - **Pi 3 (B, B+ and A+):** Aurora68's Lisa mode runs on a Pi 3 (its author
   tested a 3A+; the 3B and 3B+ are listed there as not yet tried).
-- **Pi 4B:** not yet. Aurora68's Lisa mode cannot read a Pi 4's SD card or
-  its USB-A ports today. The card stays hidden and `provision.sh` refuses
-  until that work is merged there.
+- **Pi 4B:** supported from 2026-12-18, with the kernel of Aurora68's `pi4` branch (its USB keyboard and
+  mouse through the VL805, and its card reader; an older kernel starts on a Pi 4 and can read neither, and
+  the picker cannot tell which kernel is on the card). On my Pi 4B that kernel reached the Lisa Office
+  System desktop with the card read and written, a mouse and a keyboard, and 1024x768. The monitor has to
+  be on **HDMI0**, the port next to the USB-C power connector: the far port shows only the firmware's
+  rainbow square. Not tried from the picker yet, only by hand with `tryboot`; the return to Linux
+  (`lisa.off=restart`) and the Wi-Fi are not tried on it either.
+- **Pi 400 and CM4:** the same chips as a Pi 4B, never tried; the card stays hidden and `provision.sh`
+  refuses.
 - **Pi 5:** no support. A Pi 5 port is a much larger job.
 
 ### Setting it up

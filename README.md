@@ -106,7 +106,8 @@ launch. Once inside an emulator, shut it down from the guest OS itself
   `provision.sh --aurora68-card`. I have run it on my Pi 3B and it works. I
   did not record the individual checks (the one-shot restart, the way back, the
   polkit rule), so the detail in `docs/software-setup.md` §11 is still marked
-  "to confirm" until I do. Not for the Pi 4 yet and not for the Pi 5.
+  "to confirm" until I do. The Pi 4B is supported as of 2026-12-18 with the kernel of Aurora68's `pi4`
+  branch (tried by hand, not yet from the picker); not the Pi 400 or the CM4, and not the Pi 5.
 
 - **Fresh install on a Pi 4 (2 GB), 2026-11-23.** `provision.sh` run from a
   blank card (Raspberry Pi OS Lite 64-bit, user name `admin`), then my own
