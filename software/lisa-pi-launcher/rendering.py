@@ -245,7 +245,15 @@ _CONFIRMATION_MESSAGES = {
 }
 
 
-def confirmation_message(action: str) -> str:
+RESTART_PREFIX = "restart:"
+
+
+def confirmation_message(action: str, names: dict[str, str] | None = None) -> str:
+    """The question the dialog asks. A "restart:<id>" action (a system whose
+    command restarts the Pi) names that system, taken from `names` (id -> name)."""
+    if action.startswith(RESTART_PREFIX):
+        name = (names or {}).get(action[len(RESTART_PREFIX):], "THE OTHER SYSTEM")
+        return f"RESTART INTO {name}?"
     return _CONFIRMATION_MESSAGES[action]
 
 
@@ -293,7 +301,9 @@ def confirmation_hit_test(point: tuple[int, int]) -> str | None:
     return None
 
 
-def draw_confirmation_dialog(surface: pygame.Surface, action: str, hovered: str | None = None) -> None:
+def draw_confirmation_dialog(
+    surface: pygame.Surface, action: str, hovered: str | None = None, names: dict[str, str] | None = None,
+) -> None:
     """Draws the SHUT DOWN/QUIT confirmation dialog directly onto
     `surface`, replacing the normal picker frame while
     Phase.CONFIRMING - see launcher.py's main loop."""
@@ -303,7 +313,7 @@ def draw_confirmation_dialog(surface: pygame.Surface, action: str, hovered: str 
     surface.fill(_WHITE, dialog)
     pygame.draw.rect(surface, _BLACK, dialog, width=theme.BORDER_WIDTH)
 
-    message = confirmation_message(action)
+    message = confirmation_message(action, names)
     message_size = text_size(message, scale=theme.FONT_SCALE)
     message_rect = pygame.Rect(0, 0, *message_size)
     message_rect.centerx = dialog.centerx

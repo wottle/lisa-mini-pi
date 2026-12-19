@@ -35,10 +35,14 @@ class AutoStart:
         """The marked system's id, or None if nothing usable is set."""
         return self._read(self._marker)
 
-    def toggle(self, system_id):
+    def toggle(self, system_id, allowed=True):
         """Mark `system_id` (moving the mark off any other), or clear it if it
         is already the marked one. Returns the marked id afterwards. If the
-        setting can't be saved, nothing changes."""
+        setting can't be saved, nothing changes. With allowed=False (a system
+        whose command restarts the Pi: marking it would restart on every boot,
+        forever) nothing is written and the current mark is returned."""
+        if not allowed:
+            return self.get()
         wanted = None if self.get() == system_id else system_id
         try:
             if wanted is None:

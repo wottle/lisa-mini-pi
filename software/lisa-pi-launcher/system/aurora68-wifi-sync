@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# aurora68-wifi-sync - hands this Pi's Wi-Fi network to Aurora68, so the bare-metal Lisa joins the
+# same network without it being typed in twice.
+#
+# Run as root (aurora68-boot.sh runs it with "sudo -n"; aurora68-install.sh installs it in
+# /usr/local/sbin with a sudoers entry for that one command). It is run before EVERY restart into
+# Aurora68, so a change of network on the Linux side follows by itself.
+#
+# What it does: finds the Wi-Fi connection NetworkManager has up (else the first one it has saved),
+# reads its name, its password and the regulatory country, and puts them in Aurora68's own
+# /boot/firmware/aurora68/cmdline.txt as
+#     wifi.ssid="NAME" wifi.psk="PASSWORD" wifi.country=XX
+# replacing any it had and removing "wifi=off". Every other word and its spacing is kept. Linux's
+# own cmdline.txt and config.txt are never touched. The password is never printed.
+#
+# It leaves cmdline.txt alone, says why, and exits 0 when: there is no aurora68/cmdline.txt; the
+# file aurora68/wifi-sync.off exists (a way to keep your own wifi.* words); there is no Wi-Fi
+# connection; the network is not WPA2-PSK or open (a WPA-Enterprise login cannot be given in one
+# word); or the name or password cannot be written in one word (a double quote or a control
+# character in it, a name over 32 bytes, a password that is neither 8 to 63 characters nor the 64 hex digits
+# of the key itself). Exit 1: it could not write.
+#
+# Aurora68 reads these words at its start (alice_net.c). The password sits in plain text on the
+# boot partition, readable by anyone who has the card, and, as Raspberry Pi OS mounts that partition, by
+# every user on the running Pi: when the file can be read by others, this says so (aurora68-boot.sh puts
+# it in ~/aurora68-boot.log).
+#
+# Overrides for tests: AURORA68_BOOT (default /boot/firmware), NMCLI, IW.
+set -u
+
+BOOT="${AURORA68_BOOT:-/boot/firmware}"
+NMCLI="${NMCLI:-nmcli}"
+IW="${IW:-iw}"
+CMD="$BOOT/aurora68/cmdline.txt"
+TAG="aurora68-wifi-sync:"
+
+say() { echo "$TAG $*"; }
+
+[ -f "$CMD" ] || { say "no $CMD: Aurora68 is not installed here"; exit 0; }
+[ -e "$BOOT/aurora68/wifi-sync.off" ] && { say "off (aurora68/wifi-sync.off exists): cmdline.txt is left as it is"; exit 0; }
+command -v "$NMCLI" >/dev/null 2>&1 || { say "no NetworkManager (nmcli) here: nothing to hand over"; exit 0; }
+
+# the connection: the Wi-Fi one that is up, else the first saved one (UUIDs: a name may hold any character)
+uuid=$("$NMCLI" -t -f UUID,TYPE connection show --active 2>/dev/null | awk -F: '$2=="802-11-wireless"{print $1; exit}')
+if [ -z "$uuid" ]; then
+  uuid=$("$NMCLI" -t -f UUID,TYPE connection show 2>/dev/null | awk -F: '$2=="802-11-wireless"{print $1; exit}')
+fi
+[ -n "$uuid" ] || { say "no Wi-Fi connection saved on this Pi: nothing to hand over"; exit 0; }
+
+field() { "$NMCLI" --escape no -s -g "$1" connection show uuid "$uuid" 2>/dev/null; }
+ssid=$(field 802-11-wireless.ssid)
+keymgmt=$(field 802-11-wireless-security.key-mgmt)
+psk=""
+case "$keymgmt" in
+  "") ;;                                              # an open network
+  wpa-psk)
+    psk=$(field 802-11-wireless-security.psk)
+    if [ -z "$psk" ]; then
+      flags=$(field 802-11-wireless-security.psk-flags)
+      say "nmcli gave no password for the saved network (psk-flags ${flags:-unknown}: 0 saved for all users, 1 kept only for the user who set it up, 2 asked every time, 4 not required): not handed over"
+      exit 0
+    fi ;;
+  *) say "the saved network uses '$keymgmt', not WPA2-PSK: not handed over"; exit 0 ;;
+esac
+country=$("$IW" reg get 2>/dev/null | awk '/^country /{c=substr($2,1,2); if (c ~ /^[A-Z][A-Z]$/ && c != "00") {print c; exit}}')
+
+mkdir -p "$BOOT/aurora68/backup" 2>/dev/null
+[ -f "$BOOT/aurora68/backup/cmdline-before-wifi.txt" ] || cp "$CMD" "$BOOT/aurora68/backup/cmdline-before-wifi.txt" 2>/dev/null
+
+# the password and name go to python through the environment, not the command line (ps shows arguments)
+A68_CMD="$CMD" A68_SSID="$ssid" A68_PSK="$psk" A68_COUNTRY="$country" A68_OPEN="$([ -z "$keymgmt" ] && echo 1 || echo 0)" \
+python3 - <<'PY'
+import os, sys
+
+path = os.environ["A68_CMD"]
+ssid = os.environ["A68_SSID"]
+psk = os.environ["A68_PSK"]
+country = os.environ["A68_COUNTRY"]
+is_open = os.environ["A68_OPEN"] == "1"
+
+def refuse(why):
+    print(f"aurora68-wifi-sync: {why}: not handed over")
+    sys.exit(0)
+
+def one_word_ok(s):
+    return all(ch != '"' and ord(ch) >= 32 and ord(ch) != 127 for ch in s)
+
+if not ssid:
+    refuse("the saved network has no name")
+if len(ssid.encode()) > 32:
+    refuse("its name is over 32 bytes")
+if not one_word_ok(ssid):
+    refuse("its name has a double quote or a control character, which one cmdline word cannot hold")
+if not is_open:
+    # a passphrase of 8 to 63 characters, or the 64 hex digits of the key itself (Raspberry Pi Imager and
+    # wpa_passphrase save that form; Aurora68's Wi-Fi takes both, fmac.c fm_pmk)
+    is_hex_key = len(psk) == 64 and all(ch in "0123456789abcdefABCDEF" for ch in psk)
+    if not (8 <= len(psk.encode()) <= 63 or is_hex_key):
+        refuse(f"its password is {len(psk.encode())} characters and not 64 hex digits, so not a WPA2 passphrase (8 to 63 characters) or key")
+    if not one_word_ok(psk):
+        refuse("its password has a double quote or a control character, which one cmdline word cannot hold")
+
+raw = open(path, "rb").read().decode("utf-8", "surrogateescape")
+text, _, rest = raw.partition("\n")          # cmdline.txt is one line; anything after it is kept
+# words as (start, end) spans, a "quoted part" counting as part of its word
+spans, i, n = [], 0, len(text)
+while i < n:
+    while i < n and text[i] in " \t\r":
+        i += 1
+    if i >= n:
+        break
+    start, q = i, False
+    while i < n and (q or text[i] not in " \t\r"):
+        if text[i] == '"':
+            q = not q
+        i += 1
+    spans.append((start, i))
+
+def key_of(word):
+    return word.split("=", 1)[0]
+
+drop = []
+for a, b in spans:
+    w = text[a:b]
+    if key_of(w) in ("wifi.ssid", "wifi.psk", "wifi.country") or w == "wifi=off":
+        drop.append((a, b))
+kept = text
+for a, b in reversed(drop):                   # cut each word with one space beside it
+    cut_a = a
+    while cut_a > 0 and kept[cut_a - 1] in " \t":
+        cut_a -= 1
+    kept = kept[:cut_a] + kept[b:]
+kept = kept.rstrip(" \t\r")
+words = [f'wifi.ssid="{ssid}"']
+if not is_open:
+    words.append(f'wifi.psk="{psk}"')
+if country:
+    words.append(f"wifi.country={country}")
+new_text = (kept + " " if kept else "") + " ".join(words)
+new = new_text + "\n" + rest if "\n" in raw else new_text + "\n"
+if new == raw:
+    print("aurora68-wifi-sync: already as the Pi's network is: unchanged")
+    if not is_open and os.stat(path).st_mode & 0o004:
+        print("aurora68-wifi-sync: WARNING: the password is in " + path + ", which every user on this Pi can read")
+    sys.exit(0)
+tmp = path + ".new"
+try:
+    with open(tmp, "wb") as f:
+        f.write(new.encode("utf-8", "surrogateescape"))
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)      # the new file keeps the old one's permissions, never more open
+    except OSError:
+        pass                                                # a FAT mount has one mode for everything
+    os.replace(tmp, path)
+except OSError as e:
+    print(f"aurora68-wifi-sync: could not write {path}: {e}")
+    sys.exit(1)
+print(f"aurora68-wifi-sync: the Pi's network {ssid!r} handed to Aurora68"
+      + (" (open network)" if is_open else "") + (f", country {country}" if country else ""))
+if not is_open and os.stat(path).st_mode & 0o004:
+    print("aurora68-wifi-sync: WARNING: the password is now in " + path + ", which every user on this Pi can read "
+          "(the boot partition is mounted that way); NetworkManager keeps it where only root can")
+PY

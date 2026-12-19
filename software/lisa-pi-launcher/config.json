@@ -8,6 +8,15 @@
       "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/lisa-run-with-led.sh", "-k", "-d"]
     },
     {
+      "id": "lisa-aurora68",
+      "name": "AURORA68",
+      "subtitle": "BARE METAL LISA",
+      "icon": "icons/lisa.png",
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/aurora68-boot.sh"],
+      "only_if": "/boot/firmware/aurora68/kernel8.img",
+      "restarts": true
+    },
+    {
       "id": "macintosh6",
       "name": "MAC OS 6",
       "subtitle": "SYSTEM 6.0.8",
@@ -19,7 +28,7 @@
       "name": "MAC OS 7",
       "subtitle": "SYSTEM 7.5.3",
       "icon": "icons/macintosh.png",
-      "command": ["/usr/bin/BasiliskII"]
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/basilisk-run-with-led.sh"]
     },
     {
       "id": "next",

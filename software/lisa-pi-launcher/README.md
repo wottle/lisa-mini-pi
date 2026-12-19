@@ -33,12 +33,20 @@ kiosk just respawns via `Restart=always`.
 
 Edit `config.json` to add/remove systems. Each entry needs `id`, `name`,
 `subtitle`, `icon` (path to a PNG), and `command` (an argv list, not a
-shell string) that blocks until the emulator exits.
+shell string) that blocks until the emulator exits. Two optional fields:
+
+- `only_if`: a path; the entry is hidden unless it exists (`$HOME` and `~`
+  expanded). Keeps `config.json` identical on every Pi while a card for
+  something not installed on this one simply does not appear.
+- `restarts`: `true` when the command restarts the whole Pi (the AURORA68
+  card, `aurora68-boot.sh`). Return or a click then asks for confirmation
+  first, and the entry cannot be marked for auto-start.
 
 ## Controls
 
 - Left/Right arrow: change selection
-- Enter: launch the selected system
+- Enter: launch the selected system (a system that restarts the Pi asks
+  for confirmation first)
 - S: shut down the Pi
 - R: reboot the Pi
 - Q: switch to the full Raspberry Pi Desktop (see the caveat above); an

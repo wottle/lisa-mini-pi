@@ -43,6 +43,17 @@
 #                                   # HDMI_AUDIO_CARD=vc4hdmi0 overrides the
 #                                   # card chosen from the connected port.
 #
+#   ./provision.sh --aurora68-card DIR
+#                                   # also set up Aurora68's bare-metal Lisa
+#                                   # mode (step 11.5): DIR is the folder that
+#                                   # Aurora68's tools/lisa/mkcard.sh made (or
+#                                   # an unpacked release zip). Adds the
+#                                   # picker's AURORA68 card. Pi 3 and Pi 4B (the
+#                                   # Pi 4 needs Aurora68's pi4 kernel; no Pi 400,
+#                                   # CM4 or Pi 5). Without the flag
+#                                   # nothing about Aurora68 is touched. See
+#                                   # docs/software-setup.md section 11.
+#
 # Safe to re-run: every step checks for existing work first and skips
 # it, so an interrupted run (or a deliberate second pass after fixing
 # something) doesn't redo completed steps or duplicate config.
@@ -72,13 +83,19 @@ SKIP_APPLE2=0
 SKIP_BOOT_SPLASH=0
 SKIP_GS=0
 SKIP_AUDIO=0
-for arg in "$@"; do
+AURORA68_CARD=""
+while [ $# -gt 0 ]; do
+  arg="$1"; shift
   case "$arg" in
     --skip-next) SKIP_NEXT=1 ;;
     --skip-apple2) SKIP_APPLE2=1 ;;
     --skip-boot-splash) SKIP_BOOT_SPLASH=1 ;;
     --skip-gs) SKIP_GS=1 ;;
     --skip-audio) SKIP_AUDIO=1 ;;
+    --aurora68-card)
+      [ $# -gt 0 ] || { echo "--aurora68-card needs a folder (see --help)" >&2; exit 1; }
+      AURORA68_CARD="$1"; shift ;;
+    --aurora68-card=*) AURORA68_CARD="${arg#*=}" ;;
     -h|--help)
       grep '^#' "$0" | sed 's/^#//'
       exit 0
@@ -96,6 +113,14 @@ skip() { echo "    already done, skipping: $*"; }
 if [ "$(id -u)" -eq 0 ]; then
   echo "Run this as your normal user, not root - it calls sudo itself where needed." >&2
   exit 1
+fi
+
+# Aurora68 (step 11.5) is checked now, before anything is installed, so that a
+# wrong board or folder stops the run at the start rather than at the end.
+# The work itself is in aurora68-install.sh (so it can be tested on its own).
+AURORA68_INSTALL="$(cd "$(dirname "$0")" && pwd)/aurora68-install.sh"
+if [ -n "$AURORA68_CARD" ]; then
+  "$AURORA68_INSTALL" check "$AURORA68_CARD" || exit 1
 fi
 
 TOTAL_RAM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
@@ -604,6 +629,17 @@ else
 fi
 
 # ---------------------------------------------------------------------
+if [ -n "$AURORA68_CARD" ]; then
+step "11.5. Aurora68 (bare-metal Lisa), from $AURORA68_CARD"
+# ---------------------------------------------------------------------
+# Not an emulator on top of Linux: a whole kernel the firmware starts instead
+# of Linux for ONE boot. aurora68-install.sh explains the layout and does it.
+"$AURORA68_INSTALL" install "$AURORA68_CARD"
+else
+  step "11.5. Aurora68 - skipped (no --aurora68-card)"
+fi
+
+# ---------------------------------------------------------------------
 step "Done - manual steps still needed"
 # ---------------------------------------------------------------------
 cat <<EOF
@@ -654,3 +690,15 @@ cat <<EOF
      at a time (docs/software-setup.md §10).
 
 EOF
+if [ -n "$AURORA68_CARD" ]; then
+cat <<EOF
+  5. Aurora68: it needs your own Lisa ROM files in /boot/firmware/ itself
+     (the root of the boot partition): the four ROMs, found by part number
+     in the file name - 341-0175, 341-0176, 341-0290 and 342-0172 - and
+     either the Lisa disk images or the lisa-profile.dc42 and lisa-pm.bin
+     that Aurora68's build-lisa-os.sh makes (its docs/31-lisa-build.md).
+     Never run Aurora68's get-firmware.sh on this Pi: it would replace the
+     firmware Linux boots with.
+
+EOF
+fi

@@ -4,7 +4,9 @@ End-to-end setup for the software side of the Lisa Mini Pi: the patched
 LisaEm build, the kiosk launcher, the physical power-button/LED wiring, and
 the boot-time systemd configuration that ties it all together. Five
 emulators are covered: LisaEm (§1), Basilisk II (§4), Mini vMac (§5),
-Previous/NeXT (§6), and LinApple/Apple II (§7).
+Previous/NeXT (§6), and LinApple/Apple II (§7). GSplus/Apple IIgs (§7.5)
+is the sixth. Aurora68 (§11), a bare-metal Lisa that restarts the whole
+Pi instead of running on Linux, is an optional extra on a Pi 3.
 
 **`../scripts/provision.sh` automates every step below** except placing
 your own ROM/disk images (never redistributed here - see each section)
@@ -247,32 +249,47 @@ dispatches to whichever emulator (if any) is currently running:
   LinApple, unlike the other two below - not source-reviewed the way
   Basilisk II/Mini vMac were, since Apple II has no ADB/soft-power
   concept for F12 to map onto; it's simply LinApple's own quit binding.
-- **Basilisk II and Mini vMac**: deliberately *not* handled — the button
-  press is ignored while either is running. Upstream Basilisk II source
-  (`src/SDL/video_sdl.cpp` in `cebix/macemu`) maps a window-close request
-  to a genuine ADB Power keypress (`ADBKeyDown(0x7f)`/`ADBKeyUp(0x7f)`),
-  which would be exactly what we want — **but the actual Debian-packaged
-  `basilisk2` build doesn't behave this way**: confirmed on real hardware
-  (2026-09-24) that neither `xdotool windowclose` nor a raw
-  `WM_DELETE_WINDOW` `ClientMessage` sent directly to its actual window
-  (verified correct via the full X window tree, not guessed) has any
-  effect at all - the package is apparently built from an older codebase
-  (its man page is dated 2002) later relinked against SDL2, whose event
-  handling doesn't match the modern upstream fork's source. This fork of
-  Mini vMac has no safe host-triggerable shutdown at all either (no
-  signal handler, buffered disk writes only flushed on a clean exit, and
-  its own force-quit path is documented by the emulator itself as a
-  disk-corruption risk). Shut both of these down from inside the guest
-  instead.
+- **Basilisk II**: `basilisk-power.sh` asks its window to close (a
+  `WM_DELETE_WINDOW` message, sent by `x11-close-window.py`; not `xdotool
+  windowclose`, which destroys the window). Basilisk II turns that into the
+  Mac's Power key (upstream `video_x.cpp`: `ADBKeyDown(0x7f)`), and Mac OS 7.5.3
+  shows its own dialog, "Are you sure you want to shut down your computer
+  now?" (Restart, Cancel, Shut Down). **Nothing answers it: I click it (or
+  press Return on a keyboard).** That is deliberate, so a stray press cannot
+  lose work, and an application with unsaved changes asks about them as on a
+  real Mac. A second press within three seconds is ignored. Confirmed on
+  2026-12-18 on my Pi, with Basilisk II started by the real launcher: the close
+  request, run from ssh, brought up the dialog, and Return then shut the guest
+  down, Basilisk II exited and the picker came back. The packaged build there is
+  `0.9.20240402`, which links SDL2 for its video. The script finds the window by the
+  emulator's process ID, never by its title: the screen window's title ("Basilisk II") is in
+  the UTF-8 property only, which this xdotool (3.20160805) cannot match with `--name`, so
+  my first version found no window on three real button presses (they were logged
+  "no Basilisk II window found"); `xdotool search --onlyvisible --pid` finds it. There is
+  also a 10x10 helper window that ignores the request. My earlier note (2026-09-24) that a
+  window close did nothing did not hold for that build; I do not know why it did not work
+  then (a title search that found nothing would look the same). **Not yet tried with the fixed
+  script: the physical button
+  and `gpiomon` with this script.**
+- **Mini vMac**: deliberately *not* handled: the button is ignored while it
+  runs. This fork has no safe host-triggerable shutdown (no signal handler,
+  buffered disk writes only flushed on a clean exit, and its own force-quit,
+  Control Mode `Q`, is documented by the emulator itself as a
+  disk-corruption risk) and no Power key (its keymap has none, and System 6
+  has no Power-key shutdown). I tried clicking the Finder's Special > Shut Down
+  from outside on 2026-12-18: it does not work in this build's full-screen
+  mode, where it tracks pointer *differences* and re-centres the real pointer
+  after events, so the guest pointer landed in the same wrong place whatever I
+  sent (nothing was selected or changed). Shut it down from inside the guest.
 - **Nothing running** (the launcher menu is showing): launches LisaEm
   via `lisa-run-with-led.sh` — the button "powers on" the Lisa.
 
-All three LED wrapper scripts (`lisa-run-with-led.sh`,
-`previous-run-with-led.sh`, `linapple-run-with-led.sh`) follow the same
-pattern: light GPIO18 on start, turn it off on exit (however it exits),
-so the LED doubles as a visual "the power button will do something for
-this emulator" indicator - deliberately not wired up for Basilisk II or
-Mini vMac, matching the button itself.
+The LED wrapper scripts (`lisa-run-with-led.sh`, `previous-run-with-led.sh`,
+`linapple-run-with-led.sh`, `gsplus-run-with-led.sh` and `basilisk-run-with-led.sh`)
+follow the same pattern: light GPIO18 on start, turn it off on exit (however it
+exits), so the LED doubles as a visual "the power button will do something for
+this emulator" indicator - deliberately not wired up for Mini vMac, matching the
+button itself.
 
 **A bare `SIGTERM`/kill to any of these processes was deliberately never
 considered as a shutdown mechanism** — for Mini vMac specifically it's
@@ -325,6 +342,23 @@ launcher's own shutdown/reboot keys (`S`/`R`) to work without
 authentication, including while a second session (e.g. an SSH login used
 to administer the Pi) is also active.
 
+### Entries that appear only when installed, or that restart the Pi
+
+`config.json` is shared and identical on every Pi, so two optional fields
+on an entry let one Pi differ from another without editing it:
+
+- `"only_if": "<path>"` hides the entry unless that path exists (`$HOME` and
+  `~` are expanded). The AURORA68 card uses
+  `/boot/firmware/aurora68/kernel8.img`, so it shows only on a Pi where
+  `provision.sh --aurora68-card` has installed Aurora68 (§11). The startup
+  dependency check logs such an entry as skipped, not failed.
+- `"restarts": true` marks a command that restarts the whole Pi. Choosing
+  it (Return or a click) opens the same confirmation dialog as `S` and `Q`
+  ("RESTART INTO AURORA68?") before anything runs, because a restart drops
+  the session and must not happen on a stray key. A restart entry also
+  cannot be the auto-start system (below): every boot would restart into it
+  and every return would do it again.
+
 ### Auto-start at power-on
 
 Highlight a system in the picker and press `A` to mark it as the one that
@@ -346,7 +380,9 @@ The mark is per machine, in `~/.config/lisa-launcher/autostart` (the
 system's `id`), not in `config.json`, which is shared and committed. If the
 file is unreadable, names a system that is no longer in `config.json`, or
 the boot id can't be read or noted, the launcher shows the picker. Delete
-the file to clear the mark by hand. The logic is in `autostart.py`; its
+the file to clear the mark by hand. `A` on a card that restarts the Pi
+(Aurora68, §11) does nothing and writes nothing, and a mark that somehow
+names such a card is ignored. The logic is in `autostart.py`; its
 tests, and the tests that drive the real launcher loop, are
 `tests/test_autostart.py`, `tests/test_autostart_ui.py` and
 `tests/test_launcher_autostart.py`.
@@ -363,11 +399,10 @@ writes it for a new Pi). The default gives only ~11 screen updates per
 second on a Pi 5, which makes the pointer and drawing jerky; `frameskip 1`
 gives ~61/s. Details and what made no difference: §9.
 
-**GPIO power button**: not wired up (§2 above) - the Debian-packaged
-build doesn't respond to a clean window-close/ADB-power-key request the
-way upstream Basilisk II's own source does (confirmed on real hardware,
-2026-09-24 - see §2's watcher script notes). Shut it down from inside
-the guest instead.
+**GPIO power button**: the button asks Basilisk II to show Mac OS's shut-down
+dialog, which you answer (§2 above); the LED is lit while Basilisk II runs
+(`basilisk-run-with-led.sh`, which `config.json` now launches). The
+physical button has not been tried with it yet.
 
 ## 5. Mini vMac (classic Mac OS, System 6.0.8)
 
@@ -377,11 +412,9 @@ not duplicated here. Installed at `~/minivmac-final/`, launched by the
 launcher with a specific ROM and System 6 disk image — see
 `config.json`.
 
-**GPIO power button**: not wired up (§2 above) - this fork has no safe
-host-triggerable shutdown at all (no signal handler; buffered disk
-writes only flush on a clean exit; its own internal force-quit path is
-documented by the emulator itself as a disk-corruption risk). Shut it
-down from inside the guest instead.
+**GPIO power button**: not wired up (§2 above): there is no safe way to ask
+this fork to shut down from outside, and clicking its menu from outside does
+not work in its full-screen mode. Shut it down from inside the guest.
 
 ## 6. Previous (NeXT Computer, NeXTSTEP 3.3)
 
@@ -862,3 +895,184 @@ at `~/lisaem-backup-20261129-presound/lisaem`.
 (`MySoundEnabled 0` in `~/minivmac-erich/cfg`), and the binary has no audio code
 in it (it links only X11). A rebuild with sound enabled would be needed; I have
 not tried it. Not a priority.
+
+## 11. Aurora68 (bare-metal Lisa, optional)
+
+[Aurora68](https://github.com/farsonic/aurora68) (branch `lisa`; my fork is
+[`wottle/aurora68`](https://github.com/wottle/aurora68)) runs a Lisa on the
+Pi with **no Linux underneath**: the Pi's firmware starts Aurora68's own
+kernel instead of Linux, and it emulates the Lisa directly. That is different
+from LisaEm (§1), which runs as a program on Linux. The whole Pi restarts to
+get into Aurora68 and restarts again to get back, so it has its own card in
+the picker, "AURORA68", and its own ProFile; the two do not share a disk.
+
+**Status (2026-12-18): unit-tested, and run on my Pi 3B and my Pi 4B, where it works.**
+The launcher, the scripts and `provision.sh` have tests that run against a fake
+boot partition. On the Pi 4B I have run it from the picker: the card restarts the
+Pi into Aurora68, the Lisa Office System runs, turning the Lisa off (from Lisa OS,
+or with the front-panel button) returns to the picker, and Aurora68 joins my
+Wi-Fi with the network the launcher handed it. I did not write down the
+individual bench checks one by one, so everything below marked *to confirm*
+stays marked until I do.
+
+### Which boards
+
+- **Pi 3 (B, B+ and A+):** Aurora68's Lisa mode runs on a Pi 3 (its author
+  tested a 3A+; the 3B and 3B+ are listed there as not yet tried).
+- **Pi 4B:** supported from 2026-12-18, with the kernel of Aurora68's `pi4` branch (its USB keyboard and
+  mouse through the VL805, and its card reader; an older kernel starts on a Pi 4 and can read neither, and
+  the picker cannot tell which kernel is on the card). On my Pi 4B that kernel reached the Lisa Office
+  System desktop with the card read and written, a mouse and a keyboard, and 1024x768. The monitor has to
+  be on **HDMI0**, the port next to the USB-C power connector: the far port shows only the firmware's
+  rainbow square. Not tried from the picker yet, only by hand with `tryboot`; the return to Linux
+  (`lisa.off=restart`) and the Wi-Fi are not tried on it either.
+- **Pi 400 and CM4:** the same chips as a Pi 4B, never tried; the card stays hidden and `provision.sh`
+  refuses.
+- **Pi 5:** no support. A Pi 5 port is a much larger job.
+
+### Setting it up
+
+1. On a computer, build the card folder from Aurora68's source with
+   `tools/lisa/mkcard.sh` (its `docs/31-lisa-build.md` goes through the build,
+   the ROMs and the disk). I do not commit Aurora68's kernel here.
+2. **Before copying it, run `sh get-firmware.sh` inside that folder** (on that
+   computer, never on the Pi's `/boot/firmware`). It fetches the Wi-Fi firmware
+   Aurora68 needs, the pinned version with its SHA-256 checked (see "Wi-Fi"
+   below); the installer copies from that folder's `wifi-firmware/` only the
+   set for the Pi it runs on, and none of the Raspberry Pi boot files the script
+   also fetches. Skipping this step leaves the Wi-Fi unable to join.
+   Copy that folder to the Pi and run
+   `~/lisa-mini-pi/scripts/provision.sh --aurora68-card ~/lisa-card`
+   (the rest of `provision.sh` is as usual; without the flag nothing about
+   Aurora68 is touched). It refuses on an unsupported board before it
+   installs anything. Or run `scripts/aurora68-install.sh install ~/lisa-card`
+   on its own.
+3. Put your own Lisa ROMs (found by part number in the file name: 341-0175,
+   341-0176, 341-0290, 342-0172) and your disk (the Office System images, or
+   the `lisa-profile.dc42` and `lisa-pm.bin` from `build-lisa-os.sh`) in
+   **`/boot/firmware/` itself**.
+4. Restart the launcher (or the Pi). The AURORA68 card appears.
+
+Where things go, and why: Aurora68's card code looks only in the **root of
+the first FAT partition**, and on Raspberry Pi OS that is `/boot/firmware`,
+the partition Linux boots from. So its data (ROMs, ProFile, clock files, its
+log) sits in that root; none of those names clash with Raspberry Pi OS's.
+Its boot files go in `/boot/firmware/aurora68/` (kernel, `cmdline.txt`,
+`aurora68.cpio`, a copy of the board's DTB), and `/boot/firmware/tryboot.txt`
+is Aurora68's `config.txt` plus `os_prefix=aurora68/`. Two costs: Aurora68
+writes to the partition Linux boots from (a bad write could damage
+`config.txt`, so `provision.sh` keeps copies of `config.txt` and
+`cmdline.txt` in `/boot/firmware/aurora68/backup/` once), and that partition
+is about 512 MB, so a very large ProFile may not fit.
+
+**Never run Aurora68's `get-firmware.sh` on this Pi.** It downloads firmware
+into the card's root and would replace the firmware Linux boots with. The
+installer copies none of the card folder's firmware files.
+
+### Getting in, and getting back
+
+- **In:** choose the AURORA68 card and confirm the dialog. The launcher runs
+  `aurora68-boot.sh`, which checks the board and that every file is in place
+  (it refuses, and the picker shows LAUNCH FAILED, rather than restarting into
+  something that will not boot), then restarts with
+  `systemctl reboot --reboot-argument="0 tryboot"`. That is a *one-shot*
+  restart: the firmware reads `tryboot.txt` for that one boot only.
+- **Back:** when Lisa OS turns itself off, Aurora68 restarts the Pi (its
+  `lisa.off=restart` option, which the installer adds to Aurora68's
+  `cmdline.txt`) and Linux boots to the picker. A power cut or a plain power
+  cycle also comes back to Linux, because tryboot lasts one boot. This needs
+  a kernel with that option (my branch `lisa-linux-return` in the Aurora68
+  fork; not yet merged or tested). Without it, a Lisa that has turned itself
+  off just waits, and a power cycle brings you back.
+- It can never be the auto-start system (§3).
+
+### Wi-Fi
+
+Linux is not running while Aurora68 is, so it cannot lend its connection; Aurora68 joins the network
+itself, with its own driver. What the setup does is hand it the Pi's network so I do not type it twice:
+
+- **The network, before every restart.** `aurora68-boot.sh` runs `aurora68-wifi-sync` (root's; the
+  installer puts it in `/usr/local/sbin` with a sudoers entry for that one command, for the user who runs
+  the picker, as is `aurora68-restart`). It reads the Wi-Fi connection NetworkManager has up (else the first saved one) and writes
+  `wifi.ssid="NAME" wifi.psk="PASSWORD" wifi.country=XX` into Aurora68's `cmdline.txt`, replacing what was
+  there and removing `wifi=off`. Every other word and its spacing is kept; the first version of the file is
+  saved once as `aurora68/backup/cmdline-before-wifi.txt`; Linux's own `cmdline.txt` is never touched. A
+  change of network on the Linux side follows at the next launch.
+- **The chip's firmware, once, and only the exact files Aurora68 pins.** Aurora68 joins a WPA2 network with the
+  chip firmware's own WPA handler, which is in Cypress 7.45.241 (what its `tools/get-firmware.sh` pins by
+  SHA-256) and not in the 7.45.265 that Raspberry Pi OS trixie ships: with that one the chip starts, scans and
+  picks my network and never joins (`[WIFI] this firmware has no WPA supplicant` in `aurora68.log`; I lost an
+  afternoon to it on the Pi 4). So the installer copies a Wi-Fi file into `/boot/firmware/wifi-firmware/` only if
+  its SHA-256 matches, from the card folder's own `wifi-firmware/` first, then from Linux's `/lib/firmware` (an
+  older Raspberry Pi OS has the pinned version), and says which file did not match. **To get the right files,
+  run `sh get-firmware.sh` inside the card folder on the computer that made it, before copying the folder to
+  the Pi: never on the Pi's `/boot/firmware`.** That script also fetches Raspberry Pi boot files, which would
+  replace the firmware Linux boots with; the installer copies none of those, only the Wi-Fi set for this board
+  (Pi 3B: 43430; 3B+, 3A+ and 4B: 43455).
+- **What it leaves alone, and says so in `~/aurora68-boot.log`:** a network that is not WPA2-PSK or open
+  (a WPA-Enterprise login cannot be one word), a name over 32 bytes, a password not 8 to 63 characters, a
+  double quote or control character in either (one cmdline word cannot hold it), and a Pi with no saved
+  Wi-Fi. A failure never stops the restart. To keep my own `wifi.*` words, I create an empty
+  `/boot/firmware/aurora68/wifi-sync.off`.
+- **The password is in plain text** on the boot partition, readable by anyone who has the card (it is in
+  the Pi's NetworkManager files too). The helper never prints it.
+
+Status (2026-12-18): the scripts have unit tests against a fake NetworkManager and a fake boot
+partition. On my Pi 4B, from the picker, the network was handed over and Aurora68's Wi-Fi joined it (the
+launcher's log says what was handed over, never the password). Not tried: a Pi 3 with Wi-Fi on, and a
+network that is open, or not WPA2-PSK.
+
+**If the Wi-Fi joins and everything is still slow, look at the DNS.** The FujiNet's fetches (Lisa Store) took
+about 20 seconds each on my network, with the Pi nearly idle. The first DNS server my router hands out
+answered from a different address than the one it was asked on, so a resolver that connects its UDP socket
+(Aurora68's, and Linux's: the same Pi, in Linux, took a flat 5 seconds for every lookup) drops the reply and
+waits out a timeout. Neither is a fault of the Pi: put a server that answers from its own address first in the
+router's DHCP list, or fix that server. To see it, add `lisa.logtime=on` to Aurora68's `cmdline.txt`: each
+line the FujiNet's card logs then starts with the time, and a fetch's `OPEN` to its `HTTP done` is its
+length. Aurora68's docs/08 item 199 has the measurements.
+
+### The front-panel button and its LED
+
+The wiring in section 2 (the button on GPIO17, the LED on GPIO18) also works inside Aurora68. Add
+`lisa.button=17,18` to `/boot/firmware/aurora68/cmdline.txt` (the installer does not add it: a Pi without
+that wiring would be driving two pins for nothing). A press then does what F10 does: Lisa OS puts everything
+away and turns itself off, and with `lisa.off=restart` the Pi returns to Linux and the picker; pressed while the
+Lisa is off, the Lisa starts. The LED is lit while the Lisa is on. On my Pi 4B the button was lit while the Lisa
+ran and pressing it shut the Lisa down. Not tried: a Pi 3, or a press while the Lisa is off. Aurora68's
+docs/08 item 198 has the rest (a button to ground and an LED to 3.3 V are `lisa.button=27l,22l`).
+
+### To confirm on the bench
+
+That a Pi 3's firmware honours `0 tryboot` (Raspberry Pi's documentation
+describes it for the Pi 4 and 5 bootloader and does not say; it has since worked
+on my Pi 3B and on my Pi 4B); that `os_prefix` also applies to `cmdline.txt`, the
+initramfs and the DTB (it did, on both); and that Aurora68 runs under Raspberry
+Pi OS's newer firmware (it did on both).
+
+**The restart from the kiosk, found on the Pi 4 on 2026-12-18:** systemd 257's
+`systemctl reboot --reboot-argument=...` writes `/run/systemd/reboot-param`
+itself, as whoever runs it, and an ordinary user is refused ("Failed to write
+reboot parameter file: Permission denied"), whatever polkit allows. So the
+picker runs a small root helper, `aurora68-restart`, through a sudoers entry
+for that one command (installed by `aurora68-install.sh`, with the Wi-Fi helper
+in the same sudoers file). The polkit rule's `set-reboot-parameter` line is not
+what makes it work and can stay; `aurora68-boot.sh` falls back to plain
+`systemctl` where the helper is not installed. The log, `~/aurora68-boot.log`,
+now says why a restart failed.
+
+And the Wi-Fi's: that `sudo -n aurora68-wifi-sync` works from the kiosk's session, and that
+Aurora68 joins with the firmware copied from Linux.
+
+### If it does not come back
+
+Power-cycle the Pi: tryboot lasts one boot, so Linux returns. If
+`/boot/firmware` looks damaged, `fsck.vfat -n` it from another computer and
+restore `config.txt` and `cmdline.txt` from `aurora68/backup/`. Aurora68's own
+log is `aurora68.log` in the root, and its kernel log is on the serial pins
+(115200 8N1).
+
+### Licences
+
+Aurora68's kernel is Emu68-based (MPL-2.0). Once Aurora68's Pi 4 USB work builds the
+GPL-2.0-only `frf_xhci.c` into it, any kernel binary you hand to someone
+carries GPL source obligations. This repo ships no Aurora68 binary.

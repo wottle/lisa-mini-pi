@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# aurora68-restart - restarts this Pi once into Aurora68 (the one-shot "0 tryboot" restart). Run as root:
+# aurora68-boot.sh runs it with "sudo -n", and aurora68-install.sh installs it in /usr/local/sbin with a
+# sudoers entry for this one command, no arguments.
+#
+# Why root's: systemd 257's "systemctl reboot --reboot-argument=..." writes /run/systemd/reboot-param itself,
+# as whoever runs it, and an ordinary user is refused ("Failed to write reboot parameter file: Permission
+# denied", seen on a Pi 4 on 2026-12-18), whatever polkit allows. The argument is fixed here and nothing the
+# caller passes is used.
+#
+# It refuses, and says why, unless Aurora68 is in place: /boot/firmware/tryboot.txt and aurora68/kernel8.img
+# (so that a bad call cannot restart the Pi into a boot that will not find its files).
+#
+# Overrides for tests: AURORA68_BOOT (default /boot/firmware), AURORA68_REBOOT_CMD.
+set -u
+BOOT="${AURORA68_BOOT:-/boot/firmware}"
+for f in "$BOOT/tryboot.txt" "$BOOT/aurora68/kernel8.img"; do
+  [ -f "$f" ] || { echo "aurora68-restart: missing $f: not restarting" >&2; exit 1; }
+done
+sync
+if [ -n "${AURORA68_REBOOT_CMD:-}" ]; then
+  read -r -a CMD <<< "$AURORA68_REBOOT_CMD"
+  exec "${CMD[@]}"
+fi
+exec systemctl reboot --reboot-argument="0 tryboot"
