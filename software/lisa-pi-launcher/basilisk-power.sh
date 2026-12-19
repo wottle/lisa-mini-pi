@@ -9,7 +9,7 @@
 #
 # A second press within a few seconds is ignored, so a double press cannot confuse the guest.
 #
-# Overrides for tests: DISPLAY, X11_CLOSE (the program that sends the close request), XDOTOOL, POWER_STAMP (the
+# Overrides for tests: DISPLAY, X11_CLOSE (the program that sends the close request), XDOTOOL, PGREP, POWER_STAMP (the
 # file that remembers the last press), POWER_GAP (seconds), POWER_LOG.
 set -uo pipefail
 
@@ -17,6 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export DISPLAY="${DISPLAY:-:0}"
 X11_CLOSE="${X11_CLOSE:-$SCRIPT_DIR/x11-close-window.py}"
 XDOTOOL="${XDOTOOL:-xdotool}"
+PGREP="${PGREP:-pgrep}"
 STAMP="${POWER_STAMP:-${XDG_RUNTIME_DIR:-/tmp}/basilisk-power.stamp}"
 GAP="${POWER_GAP:-3}"
 LOG="${POWER_LOG:-$HOME/basilisk-power.log}"
@@ -33,9 +34,19 @@ if [ -f "$STAMP" ]; then
 fi
 echo "$now" > "$STAMP" 2>/dev/null || true
 
-window="$("$XDOTOOL" search --onlyvisible --name '^Basilisk II$' 2>/dev/null | head -1)"
+# The window is found by the emulator's process ID, never by its title. Basilisk II (the packaged SDL2 build) has two
+# windows: a 10x10 helper that ignores the request, and the screen, visible. The screen's title, "Basilisk II", is
+# set in the modern UTF-8 property only, which xdotool's --name search (3.20160805) cannot see, so a search by name
+# finds nothing even though `xdotool getwindowname` reads it (found on the Pi 2026-12-18: three button presses, all
+# "no window found"). SDL sets _NET_WM_PID on its windows, and the search by PID finds the right one every time.
+pid="$("$PGREP" -x BasiliskII | head -1)"
+if [ -z "$pid" ]; then
+  log "Basilisk II is not running: nothing sent"
+  exit 1
+fi
+window="$("$XDOTOOL" search --onlyvisible --pid "$pid" 2>/dev/null | head -1)"
 if [ -z "$window" ]; then
-  log "no Basilisk II window found: nothing sent"
+  log "no visible window for Basilisk II (pid $pid) yet: nothing sent"
   exit 1
 fi
 if "$X11_CLOSE" "$window"; then

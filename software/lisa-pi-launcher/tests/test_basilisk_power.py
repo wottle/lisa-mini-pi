@@ -65,11 +65,12 @@ def test_the_launcher_config_starts_basilisk_through_the_wrapper():
 
 # -- the button's action ----------------------------------------------------------------
 
-def power_env(tmp_path, window="12345"):
+def power_env(tmp_path, window="12345", pid="4242"):
     sent = tmp_path / "sent"
     closer = script(tmp_path / "close", f'echo "$1" >> "{sent}"\n')
     xdotool = script(tmp_path / "xdotool", f'[ -n "{window}" ] && echo "{window}"\nexit 0\n')
-    env = dict(os.environ, HOME=str(tmp_path), X11_CLOSE=str(closer), XDOTOOL=str(xdotool), DISPLAY=":0",
+    pgrep = script(tmp_path / "fake-pgrep", f'[ -n "{pid}" ] && echo "{pid}"\n')
+    env = dict(os.environ, HOME=str(tmp_path), X11_CLOSE=str(closer), XDOTOOL=str(xdotool), PGREP=str(pgrep), DISPLAY=":0",
                POWER_STAMP=str(tmp_path / "stamp"), POWER_LOG=str(tmp_path / "log"), POWER_GAP="3")
     return env, sent
 
@@ -102,22 +103,32 @@ def test_a_press_after_the_gap_sends_again(tmp_path):
     assert len(sent.read_text().split()) == 2
 
 
-def test_no_basilisk_window_means_nothing_is_sent(tmp_path):
-    # Catches: sending a close request to some other window when Basilisk has none.
+def test_no_visible_basilisk_window_means_nothing_is_sent(tmp_path):
+    # Catches: sending a close request to some other window when Basilisk has none (yet).
     env, sent = power_env(tmp_path, window="")
     result = press(env)
     assert result.returncode == 1 and not sent.exists()
-    assert "no Basilisk II window" in (tmp_path / "log").read_text()
+    assert "no visible window" in (tmp_path / "log").read_text()
 
 
-def test_the_window_is_found_by_its_exact_name(tmp_path):
-    # Catches: matching the launcher's own window or any title that merely contains the words.
+def test_basilisk_not_running_means_nothing_is_sent(tmp_path):
+    env, sent = power_env(tmp_path, pid="")
+    result = press(env)
+    assert result.returncode == 1 and not sent.exists()
+    assert "not running" in (tmp_path / "log").read_text()
+
+
+def test_the_window_is_found_by_process_id_and_never_by_title(tmp_path):
+    # Catches: going back to a --name search: the packaged build's screen window has its title only in the UTF-8
+    # property, which xdotool's --name cannot read, so three real button presses found no window (Pi, 2026-12-18).
     argv = tmp_path / "argv"
     xdotool = script(tmp_path / "recording-xdotool", f'echo "$@" > "{argv}"\necho 7\n')
-    env, sent = power_env(tmp_path)
+    env, sent = power_env(tmp_path, pid="3282")
     env["XDOTOOL"] = str(xdotool)
     press(env)
-    assert "^Basilisk II$" in argv.read_text() and "--onlyvisible" in argv.read_text()
+    recorded = argv.read_text()
+    assert "--pid 3282" in recorded and "--onlyvisible" in recorded and "--name" not in recorded
+    assert sent.read_text().split() == ["7"]
 
 
 def test_nothing_answers_the_guests_dialog(tmp_path):

@@ -261,9 +261,15 @@ dispatches to whichever emulator (if any) is currently running:
   2026-12-18 on my Pi, with Basilisk II started by the real launcher: the close
   request, run from ssh, brought up the dialog, and Return then shut the guest
   down, Basilisk II exited and the picker came back. The packaged build there is
-  `0.9.20240402` (the X11 video code, no keycodes file). My earlier note
-  (2026-09-24) that a window close did nothing did not hold for that build; I
-  do not know why it did not work then. **Not yet tried: the physical button
+  `0.9.20240402`, which links SDL2 for its video. The script finds the window by the
+  emulator's process ID, never by its title: the screen window's title ("Basilisk II") is in
+  the UTF-8 property only, which this xdotool (3.20160805) cannot match with `--name`, so
+  my first version found no window on three real button presses (they were logged
+  "no Basilisk II window found"); `xdotool search --onlyvisible --pid` finds it. There is
+  also a 10x10 helper window that ignores the request. My earlier note (2026-09-24) that a
+  window close did nothing did not hold for that build; I do not know why it did not work
+  then (a title search that found nothing would look the same). **Not yet tried with the fixed
+  script: the physical button
   and `gpiomon` with this script.**
 - **Mini vMac**: deliberately *not* handled: the button is ignored while it
   runs. This fork has no safe host-triggerable shutdown (no signal handler,
