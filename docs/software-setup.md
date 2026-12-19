@@ -249,32 +249,41 @@ dispatches to whichever emulator (if any) is currently running:
   LinApple, unlike the other two below - not source-reviewed the way
   Basilisk II/Mini vMac were, since Apple II has no ADB/soft-power
   concept for F12 to map onto; it's simply LinApple's own quit binding.
-- **Basilisk II and Mini vMac**: deliberately *not* handled — the button
-  press is ignored while either is running. Upstream Basilisk II source
-  (`src/SDL/video_sdl.cpp` in `cebix/macemu`) maps a window-close request
-  to a genuine ADB Power keypress (`ADBKeyDown(0x7f)`/`ADBKeyUp(0x7f)`),
-  which would be exactly what we want — **but the actual Debian-packaged
-  `basilisk2` build doesn't behave this way**: confirmed on real hardware
-  (2026-09-24) that neither `xdotool windowclose` nor a raw
-  `WM_DELETE_WINDOW` `ClientMessage` sent directly to its actual window
-  (verified correct via the full X window tree, not guessed) has any
-  effect at all - the package is apparently built from an older codebase
-  (its man page is dated 2002) later relinked against SDL2, whose event
-  handling doesn't match the modern upstream fork's source. This fork of
-  Mini vMac has no safe host-triggerable shutdown at all either (no
-  signal handler, buffered disk writes only flushed on a clean exit, and
-  its own force-quit path is documented by the emulator itself as a
-  disk-corruption risk). Shut both of these down from inside the guest
-  instead.
+- **Basilisk II**: `basilisk-power.sh` asks its window to close (a
+  `WM_DELETE_WINDOW` message, sent by `x11-close-window.py`; not `xdotool
+  windowclose`, which destroys the window). Basilisk II turns that into the
+  Mac's Power key (upstream `video_x.cpp`: `ADBKeyDown(0x7f)`), and Mac OS 7.5.3
+  shows its own dialog, "Are you sure you want to shut down your computer
+  now?" (Restart, Cancel, Shut Down). **Nothing answers it: I click it (or
+  press Return on a keyboard).** That is deliberate, so a stray press cannot
+  lose work, and an application with unsaved changes asks about them as on a
+  real Mac. A second press within three seconds is ignored. Confirmed on
+  2026-12-18 on my Pi, with Basilisk II started by the real launcher: the close
+  request, run from ssh, brought up the dialog, and Return then shut the guest
+  down, Basilisk II exited and the picker came back. The packaged build there is
+  `0.9.20240402` (the X11 video code, no keycodes file). My earlier note
+  (2026-09-24) that a window close did nothing did not hold for that build; I
+  do not know why it did not work then. **Not yet tried: the physical button
+  and `gpiomon` with this script.**
+- **Mini vMac**: deliberately *not* handled: the button is ignored while it
+  runs. This fork has no safe host-triggerable shutdown (no signal handler,
+  buffered disk writes only flushed on a clean exit, and its own force-quit,
+  Control Mode `Q`, is documented by the emulator itself as a
+  disk-corruption risk) and no Power key (its keymap has none, and System 6
+  has no Power-key shutdown). I tried clicking the Finder's Special > Shut Down
+  from outside on 2026-12-18: it does not work in this build's full-screen
+  mode, where it tracks pointer *differences* and re-centres the real pointer
+  after events, so the guest pointer landed in the same wrong place whatever I
+  sent (nothing was selected or changed). Shut it down from inside the guest.
 - **Nothing running** (the launcher menu is showing): launches LisaEm
   via `lisa-run-with-led.sh` — the button "powers on" the Lisa.
 
-All three LED wrapper scripts (`lisa-run-with-led.sh`,
-`previous-run-with-led.sh`, `linapple-run-with-led.sh`) follow the same
-pattern: light GPIO18 on start, turn it off on exit (however it exits),
-so the LED doubles as a visual "the power button will do something for
-this emulator" indicator - deliberately not wired up for Basilisk II or
-Mini vMac, matching the button itself.
+The LED wrapper scripts (`lisa-run-with-led.sh`, `previous-run-with-led.sh`,
+`linapple-run-with-led.sh`, `gsplus-run-with-led.sh` and `basilisk-run-with-led.sh`)
+follow the same pattern: light GPIO18 on start, turn it off on exit (however it
+exits), so the LED doubles as a visual "the power button will do something for
+this emulator" indicator - deliberately not wired up for Mini vMac, matching the
+button itself.
 
 **A bare `SIGTERM`/kill to any of these processes was deliberately never
 considered as a shutdown mechanism** — for Mini vMac specifically it's
@@ -384,11 +393,10 @@ writes it for a new Pi). The default gives only ~11 screen updates per
 second on a Pi 5, which makes the pointer and drawing jerky; `frameskip 1`
 gives ~61/s. Details and what made no difference: §9.
 
-**GPIO power button**: not wired up (§2 above) - the Debian-packaged
-build doesn't respond to a clean window-close/ADB-power-key request the
-way upstream Basilisk II's own source does (confirmed on real hardware,
-2026-09-24 - see §2's watcher script notes). Shut it down from inside
-the guest instead.
+**GPIO power button**: the button asks Basilisk II to show Mac OS's shut-down
+dialog, which you answer (§2 above); the LED is lit while Basilisk II runs
+(`basilisk-run-with-led.sh`, which `config.json` now launches). The
+physical button has not been tried with it yet.
 
 ## 5. Mini vMac (classic Mac OS, System 6.0.8)
 
@@ -398,11 +406,9 @@ not duplicated here. Installed at `~/minivmac-final/`, launched by the
 launcher with a specific ROM and System 6 disk image — see
 `config.json`.
 
-**GPIO power button**: not wired up (§2 above) - this fork has no safe
-host-triggerable shutdown at all (no signal handler; buffered disk
-writes only flush on a clean exit; its own internal force-quit path is
-documented by the emulator itself as a disk-corruption risk). Shut it
-down from inside the guest instead.
+**GPIO power button**: not wired up (§2 above): there is no safe way to ask
+this fork to shut down from outside, and clicking its menu from outside does
+not work in its full-screen mode. Shut it down from inside the guest.
 
 ## 6. Previous (NeXT Computer, NeXTSTEP 3.3)
 

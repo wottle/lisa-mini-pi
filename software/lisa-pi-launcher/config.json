@@ -28,7 +28,7 @@
       "name": "MAC OS 7",
       "subtitle": "SYSTEM 7.5.3",
       "icon": "icons/macintosh.png",
-      "command": ["/usr/bin/BasiliskII"]
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/basilisk-run-with-led.sh"]
     },
     {
       "id": "next",

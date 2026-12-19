@@ -24,18 +24,21 @@
 #     was started by the real launcher, GSplus was gone within a second,
 #     the picker came back and the LED went off. Not yet tried with the
 #     physical button and gpiomon.
-#   - Basilisk II and Mini vMac: deliberately NOT handled, just ignored
-#     if the button is pressed while either is running. Mini vMac (this
-#     fork) has no safe host-triggerable shutdown at all - no signal
-#     handler, buffered disk writes only flushed on a clean exit, and its
-#     own force-quit path (Ctrl+Q+Y) is documented by the emulator itself
-#     as a disk-corruption risk. Basilisk II's upstream source maps a
-#     window-close request to a clean ADB Power keypress, but this
-#     specific Debian-packaged build (confirmed 2026-09-24: both
-#     `xdotool windowclose` and a raw WM_DELETE_WINDOW ClientMessage sent
-#     directly to its actual window had zero effect on real hardware) has
-#     no working equivalent - shut both of these down from inside the
-#     guest instead.
+#   - Basilisk II: basilisk-power.sh asks its window to close (a WM_DELETE_WINDOW
+#     message, which Basilisk II turns into the Mac's Power key); Mac OS 7.5.3
+#     then shows its own shut-down dialog and the user answers it. Confirmed on
+#     the Pi with the real launcher on 2026-12-18 (the packaged build is
+#     0.9.20240402; the 2026-09-24 note that it did nothing did not hold for
+#     it). Nothing answers the dialog, on purpose: a stray press cannot lose work.
+#   - Mini vMac: deliberately NOT handled, just ignored if the button is
+#     pressed while it runs. This fork has no safe host-triggerable shutdown at
+#     all - no signal handler, buffered disk writes only flushed on a clean
+#     exit, and its own force-quit path (Ctrl+Q+Y) is documented by the emulator
+#     itself as a disk-corruption risk - and no Power key. Clicking the Finder's
+#     Special > Shut Down from outside was tried on 2026-12-18 and does not
+#     work in its full-screen mode: the emulator re-centres the real pointer
+#     after every event, so the guest pointer cannot be steered to a menu item.
+#     Shut it down from inside the guest.
 #   - Nothing running (the launcher menu is showing): power on the Lisa
 #     via lisa-run-with-led.sh, i.e. the button "powers on" the Lisa the
 #     same way a real one would.
@@ -64,8 +67,11 @@ gpiomon --bias=pull-down --edges=rising --debounce-period=20ms --chip=gpiochip0 
   elif pgrep -x gsplus >/dev/null 2>&1; then
     echo "power button pressed - GSplus is running, asking the window manager to close it"
     DISPLAY=:0 wmctrl -x -c gsplus.gsplus
-  elif pgrep -x BasiliskII >/dev/null 2>&1 || pgrep -x minivmac >/dev/null 2>&1; then
-    echo "power button pressed - Basilisk II/Mini vMac is running, no safe host-side shutdown trigger exists - ignoring"
+  elif pgrep -x BasiliskII >/dev/null 2>&1; then
+    echo "power button pressed - Basilisk II is running, asking it to show Mac OS's shut-down dialog"
+    "$SCRIPT_DIR/basilisk-power.sh"
+  elif pgrep -x minivmac >/dev/null 2>&1; then
+    echo "power button pressed - Mini vMac is running, no safe host-side shutdown trigger exists - ignoring"
   else
     echo "power button pressed - nothing is running, powering on Lisa"
     "$RUN_SCRIPT" "${RUN_ARGS[@]}" &
