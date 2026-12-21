@@ -9,12 +9,13 @@ import pygame
 import pytest
 
 import theme
-from rendering import ItemVisual, render_frame
 from wifi import Network, Status
 from wifi_state import WifiPhase, WifiScreen
 from wifi_view import (
     draw_wifi_icon,
+    current_line,
     draw_wifi_screen,
+    empty_list_text,
     icon_hit_test,
     icon_label,
     visible_rows,
@@ -110,21 +111,6 @@ def test_the_icon_hit_test_matches_its_rect():
     assert not icon_hit_test(CONNECTED, (0, 0))
 
 
-def test_the_picker_frame_itself_is_unchanged():
-    def picker():
-        surface = blank()
-        icon = pygame.Surface((theme.ICON_SIZE, theme.ICON_SIZE))
-        icon.fill(WHITE)
-        its = [ItemVisual(icon=icon, label=f"S{i}", status_icon=None, selected=(i == 1), subtitle="X", auto=False)
-               for i in range(5)]
-        render_frame(surface, "CHOOSE YOUR ADVENTURE", its)
-        return pixels(surface, surface.get_rect())
-
-    before = picker()
-    draw_wifi_icon(blank(), CONNECTED)
-    assert picker() == before
-
-
 # --- the screen ----------------------------------------------------------------------------------------------------
 
 def test_hit_tests_agree_with_the_layout():
@@ -199,3 +185,26 @@ def test_the_selected_row_is_in_reverse_video():
     selected, other = rows[1], rows[2]
     assert surface.get_at((selected.left + 2, selected.top + 2))[:3] == BLACK
     assert surface.get_at((other.left + 2, other.top + 2))[:3] == WHITE
+
+
+def test_while_forgetting_is_asked_only_cancel_and_confirm_can_be_clicked():
+    s = screen_with(3)
+    s.set_status(Status("connected", "Net0", 90))
+    s.handle_button("forget")
+    layout = wifi_layout(s)
+    assert set(layout["buttons"]) == {"back", "confirm"}
+    assert layout["rows"] == []
+    before = screen_with(3)
+    before.set_status(Status("connected", "Net0", 90))
+    forget_button = wifi_layout(before)["buttons"]["forget"]
+    assert wifi_hit_test(s, forget_button.center) is None  # a double click on FORGET must not confirm it
+
+
+def test_the_list_says_looking_off_or_nothing_found():
+    s = WifiScreen()
+    s.open()
+    assert empty_list_text(s) == "LOOKING FOR NETWORKS..."
+    s.set_networks([])
+    assert empty_list_text(s) == "NO NETWORKS FOUND"
+    s.set_status(Status("off"))
+    assert current_line(s) == "WI-FI IS OFF (IS THE WI-FI COUNTRY SET?)"

@@ -324,7 +324,10 @@ def main(store: AutoStart | None = None, wifi_backend=None, wifi_poll_seconds: f
                 wifi_status = wifi_event.payload
                 wifi_screen.set_status(wifi_status)
             elif wifi_event.kind == "scan":
-                wifi_screen.set_networks(wifi_event.payload)
+                if isinstance(wifi_event.payload, wifi.Result):
+                    wifi_screen.on_scan_failed(wifi_event.payload)
+                else:
+                    wifi_screen.set_networks(wifi_event.payload)
             elif wifi_event.kind == "connect":
                 run_wifi_actions(wifi_screen.on_connect_result(wifi_event.payload))
                 worker.request_status()
@@ -338,7 +341,8 @@ def main(store: AutoStart | None = None, wifi_backend=None, wifi_poll_seconds: f
         for event in pygame.event.get():
             if event.type in _REPAINT_EVENTS:
                 gate.invalidate()
-            if event.type in _DIAG_EVENT_NAMES:
+            # never log a key typed on the Wi-Fi screen: it may be part of a password
+            if event.type in _DIAG_EVENT_NAMES and not (state.phase == Phase.WIFI and event.type == pygame.KEYDOWN):
                 grab_state = pygame.event.get_grab()
                 active_state = pygame.display.get_active()
                 _diag_log(f"{_DIAG_EVENT_NAMES[event.type]} grab={grab_state} active={active_state} raw={event}")

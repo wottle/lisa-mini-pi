@@ -23,6 +23,9 @@ for key, answer in responses.items():
             json.dump(counts, open(counts_path, "w"))
             answer = answer[min(n, len(answer) - 1)]
         time.sleep(answer.get("sleep", 0))
+        with open(os.path.join(here, "env.log"), "a") as seen:
+            seen.write(os.environ.get("LC_ALL", "") + "\\n")
+        sys.stdout.buffer.write(bytes.fromhex(answer.get("out_hex", "")))
         sys.stdout.write(answer.get("out", ""))
         sys.stderr.write(answer.get("err", ""))
         sys.exit(answer.get("rc", 0))
@@ -62,6 +65,7 @@ class FakeBackend:
         self.forget_result = forget_result or wifi.Result(True)
         self.delay = delay
         self.raises = raises
+        self.scan_failure = None
         self.calls: list[tuple] = []
 
     def _enter(self, *call):
@@ -81,7 +85,7 @@ class FakeBackend:
 
     def scan(self, timeout=12.0):
         self._enter("scan")
-        return list(self.networks)
+        return self.scan_failure or list(self.networks)
 
     def connect(self, ssid, password, timeout=30.0):
         self._enter("connect", ssid, password)

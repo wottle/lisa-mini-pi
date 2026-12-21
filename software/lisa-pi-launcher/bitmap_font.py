@@ -67,7 +67,8 @@ FONT: dict[str, tuple[int, int, int, int, int, int, int]] = {
 
 # The rest of printable ASCII (2026-12-21, for the Wi-Fi screen: network names and passwords are case-sensitive and
 # use symbols). Same 5-wide cell. A glyph with a tail has 9 rows. render_text() upper-cases by default, so no
-# existing screen draws any of these; only render_text(..., exact=True) does.
+# existing screen changes: the default rendering keeps to the 45 original characters and leaves every other one
+# blank, as before; only render_text(..., exact=True) draws these.
 # fmt: off
 _NEW_GLYPHS: dict[str, tuple[int, ...]] = {
     "a": (0, 0, 0b01110, 0b00001, 0b01111, 0b10001, 0b01111),
@@ -122,6 +123,7 @@ _NEW_GLYPHS: dict[str, tuple[int, ...]] = {
     "~": (0, 0, 0b01000, 0b10101, 0b00010, 0, 0),
 }
 # fmt: on
+_ORIGINAL_CHARACTERS = frozenset(FONT)
 FONT.update(_NEW_GLYPHS)
 
 _BLANK_GLYPH = (0, 0, 0, 0, 0, 0, 0)
@@ -146,7 +148,7 @@ def render_text(
     """Draws `text`. Upper-cased unless `exact` (the Wi-Fi screen's names and passwords keep their case)."""
     cursor_x = x
     for ch in (text if exact else text.upper()):
-        glyph = FONT.get(ch, _BLANK_GLYPH)
+        glyph = FONT.get(ch, _BLANK_GLYPH) if exact or ch in _ORIGINAL_CHARACTERS else _BLANK_GLYPH
         for row_index, row_bits in enumerate(glyph):
             for col_index in range(CHAR_WIDTH):
                 bit = (row_bits >> (CHAR_WIDTH - 1 - col_index)) & 1

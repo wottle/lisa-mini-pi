@@ -70,7 +70,7 @@ def test_a_backend_that_raises_gives_unavailable_events_and_the_worker_keeps_wor
         assert events == [
             WifiEvent("status", wifi.Status("unavailable")),
             WifiEvent("connect", wifi.Result(False, "unavailable")),
-            WifiEvent("scan", []),
+            WifiEvent("scan", wifi.Result(False, "unavailable")),
         ]
         backend.raises = None
         backend.set_status(wifi.Status("connected", "HomeNet", 50))

@@ -101,6 +101,9 @@ def visible_rows(screen: WifiScreen) -> range:
 def _button_labels(screen: WifiScreen) -> list[tuple[str, str]]:
     if screen.phase == WifiPhase.CONNECTING:
         return []
+    if screen.forget_pending is not None:
+        # FORGET IT sits well left of where FORGET was, so a double click cannot answer the question
+        return [("back", "CANCEL"), ("confirm", "FORGET IT")]
     buttons = [("back", "BACK"), ("connect", "CONNECT")]
     if screen.phase == WifiPhase.PASSWORD:
         buttons.append(("show", "SHOW" if screen.password.masked else "HIDE"))
@@ -122,7 +125,7 @@ def wifi_layout(screen: WifiScreen) -> dict:
     top = current.bottom + gap
     layout = {"title": title, "rule1": rule1, "current": current, "rows": [], "label": None, "field": None}
     if screen.phase == WifiPhase.LIST:
-        for k, index in enumerate(visible_rows(screen)):
+        for k, index in enumerate(visible_rows(screen) if screen.forget_pending is None else ()):
             layout["rows"].append((index, pygame.Rect(interior.left, top + k * theme.WIFI_ROW_HEIGHT,
                                                       interior.width, theme.WIFI_ROW_HEIGHT)))
         message_top = top + theme.WIFI_VISIBLE_ROWS * theme.WIFI_ROW_HEIGHT + gap
@@ -196,11 +199,19 @@ def wifi_hit_test(screen: WifiScreen, point: tuple[int, int]) -> tuple[str, int 
     return None
 
 
-def _current_line(screen: WifiScreen) -> str:
+def empty_list_text(screen: WifiScreen) -> str:
+    return "LOOKING FOR NETWORKS..." if screen.scanning else "NO NETWORKS FOUND"
+
+
+def current_line(screen: WifiScreen) -> str:
     status = screen.status
     if status.state == "connected":
         return f"CONNECTED TO {status.ssid}"
-    return {"no-adapter": "NO WI-FI ADAPTER", "unavailable": "WI-FI UNAVAILABLE"}.get(status.state, "NOT CONNECTED")
+    return {
+        "no-adapter": "NO WI-FI ADAPTER",
+        "unavailable": "WI-FI UNAVAILABLE",
+        "off": "WI-FI IS OFF (IS THE WI-FI COUNTRY SET?)",
+    }.get(status.state, "NOT CONNECTED")
 
 
 def _fit(text: str, max_width: int) -> str:
@@ -243,11 +254,11 @@ def draw_wifi_screen(surface: pygame.Surface, screen: WifiScreen, hovered: tuple
     layout = wifi_layout(screen)
     _text(surface, "WI-FI", layout["title"].left, layout["title"].top)
     surface.fill(_BLACK, layout["rule1"])
-    _text(surface, _fit(_current_line(screen), interior.width), layout["current"].left, layout["current"].top)
+    _text(surface, _fit(current_line(screen), interior.width), layout["current"].left, layout["current"].top)
 
     if screen.phase == WifiPhase.LIST:
         if not screen.networks:
-            _text(surface, "LOOKING FOR NETWORKS...", interior.left, layout["rows"][0][1].top if layout["rows"] else layout["current"].bottom)
+            _text(surface, empty_list_text(screen), interior.left, layout["current"].bottom + theme.WIFI_SECTION_GAP)
         for index, rect in layout["rows"]:
             network = screen.networks[index]
             selected = index == screen.selected

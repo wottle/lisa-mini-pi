@@ -285,3 +285,67 @@ def test_a_network_can_be_joined_with_the_mouse_alone_using_the_on_screen_keyboa
 
     wifi_env.run(script)
     assert calls(backend, "connect") == [("connect", "HomeNet", "pass1234")]
+
+
+def test_the_password_never_reaches_the_launchers_log(wifi_env, monkeypatch, tmp_path, capsys):
+    # Catches: the key diagnostics printing each typed character to the journal and focus_diag.log.
+    log = tmp_path / "focus_diag.log"
+    monkeypatch.setattr(launcher, "_DIAG_LOG_PATH", str(log))
+    backend = wifi_env.use(FakeBackend(networks=[HOME]))
+
+    def script():
+        launcher_is_up()
+        press(pygame.K_w)
+        wait_until(lambda: calls(backend, "scan"))
+        time.sleep(0.3)
+        press(pygame.K_RETURN)
+        time.sleep(0.3)
+        type_text("zq#jx!kv9")
+        time.sleep(0.2)
+        press(pygame.K_RETURN)
+        wait_until(lambda: calls(backend, "connect"))
+
+    wifi_env.run(script)
+    assert calls(backend, "connect") == [("connect", "HomeNet", "zq#jx!kv9")]
+    seen = capsys.readouterr().out + (log.read_text() if log.exists() else "")
+    for ch in "zq#jx!kv9":
+        assert f"'unicode': '{ch}'" not in seen, ch
+
+
+def test_f_alone_does_not_forget_but_f_then_return_does(wifi_env):
+    backend = wifi_env.use(FakeBackend(status=wifi.Status("connected", "HomeNet", 80), networks=[HOME]))
+    seen = []
+
+    def script():
+        launcher_is_up()
+        press(pygame.K_w)
+        wait_until(lambda: calls(backend, "scan"))
+        time.sleep(0.4)
+        type_text("f")
+        time.sleep(0.4)
+        seen.append(not calls(backend, "forget"))
+        press(pygame.K_RETURN)
+        seen.append(wait_until(lambda: calls(backend, "forget")))
+
+    wifi_env.run(script)
+    assert seen == [True, True]
+    assert calls(backend, "forget") == [("forget", "HomeNet")]
+
+
+def test_a_failed_scan_leaves_the_launcher_running(wifi_env):
+    backend = FakeBackend()
+    backend.scan_failure = wifi.Result(False, "not allowed")
+    wifi_env.use(backend)
+    seen = []
+
+    def script():
+        launcher_is_up()
+        press(pygame.K_w)
+        wait_until(lambda: calls(backend, "scan"))
+        time.sleep(0.4)
+        press(pygame.K_ESCAPE)
+        time.sleep(0.3)
+        seen.append(press_until(pygame.K_a, lambda: wifi_env.store.get() == "sys1"))
+
+    wifi_env.run(script)
+    assert seen == [True]

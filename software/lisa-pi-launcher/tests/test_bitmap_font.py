@@ -104,6 +104,18 @@ def test_descenders_draw_below_the_box():
     assert ink_below_box(plain) == 0
 
 
+def test_characters_the_old_font_did_not_have_stay_blank_by_default():
+    # Catches: an existing screen changing, e.g. "QUIT TO DESKTOP?" growing a question mark.
+    for ch in "?()'&#+@=;*%$\"[]{}_":
+        drawn, blank = _white(), _white()
+        render_text(drawn, ch, 0, 0)
+        render_text(blank, " ", 0, 0)
+        assert _pixels(drawn) == _pixels(blank), ch
+        exact = _white()
+        render_text(exact, ch, 0, 0, exact=True)
+        assert _pixels(exact) != _pixels(blank), ch
+
+
 def test_existing_glyphs_are_unchanged():
     for ch, glyph in ORIGINAL_GLYPHS.items():
         assert FONT[ch] == glyph, repr(ch)

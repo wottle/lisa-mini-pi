@@ -51,9 +51,9 @@ def test_scan_keeps_a_non_ascii_and_a_colon_name_whole(fake):
     assert [n.ssid for n in wifi.scan()] == ["Cafe: West", "Café ☕"]
 
 
-def test_scan_failure_gives_an_empty_list(fake):
+def test_a_failed_scan_says_why(fake):
     fake({LIST_RESCAN: {"rc": 1, "err": "Error: NetworkManager is not running."}})
-    assert wifi.scan() == []
+    assert wifi.scan() == wifi.Result(False, "unavailable")
 
 
 def test_status_connected_gives_the_name_and_signal(fake):
@@ -82,7 +82,7 @@ def test_status_with_networkmanager_down_is_unavailable(fake):
 def test_status_when_nmcli_is_missing_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.setenv("NMCLI", str(tmp_path / "nowhere"))
     assert wifi.status().state == "unavailable"
-    assert wifi.scan() == []
+    assert wifi.scan() == wifi.Result(False, "unavailable")
     assert wifi.connect("x", "password1") == wifi.Result(False, "unavailable")
 
 
@@ -161,16 +161,24 @@ def test_connect_times_out_and_returns_and_removes_what_it_made(fake):
     assert deleted(folder) == [["connection", "delete", "uuid", "uuid-new"]]
 
 
-def test_forget_deletes_the_wifi_profile_of_that_name_and_nothing_else(fake):
+SSID_OF = "--escape no -g 802-11-wireless.ssid connection show uuid "
+
+
+def test_forget_deletes_every_wifi_profile_for_that_network_whatever_it_is_called(fake):
+    # Raspberry Pi Imager calls its profile "preconfigured"; NetworkManager numbers a second one "HomeNet 1"
     folder = fake({
-        SHOW: {"out": "uuid-eth:802-3-ethernet:HomeNet\nuuid-wifi:802-11-wireless:HomeNet\nuuid-x:802-11-wireless:Other\n"},
+        SHOW: {"out": "u1:802-11-wireless:preconfigured\nu2:802-11-wireless:HomeNet 1\n"
+                      "u3:802-11-wireless:HomeNet\nu4:802-3-ethernet:HomeNet\n"},
+        SSID_OF + "u1": {"out": "HomeNet\n"},
+        SSID_OF + "u2": {"out": "HomeNet\n"},
+        SSID_OF + "u3": {"out": "SomethingElse\n"},
         "connection delete": {},
     })
     assert wifi.forget("HomeNet") == wifi.Result(True)
-    assert deleted(folder) == [["connection", "delete", "uuid", "uuid-wifi"]]
+    assert sorted(deleted(folder)) == [["connection", "delete", "uuid", "u1"], ["connection", "delete", "uuid", "u2"]]
 
 
-def test_forget_with_no_wifi_profile_of_that_name_is_not_found_and_deletes_nothing(fake):
+def test_forget_with_no_wifi_profile_for_that_network_is_not_found_and_deletes_nothing(fake):
     folder = fake({SHOW: {"out": "uuid-eth:802-3-ethernet:HomeNet\n"}, "connection delete": {}})
     assert wifi.forget("HomeNet") == wifi.Result(False, "not found")
     assert deleted(folder) == []
@@ -189,3 +197,42 @@ def test_the_password_is_not_in_the_environment_or_any_log(fake, caplog, monkeyp
     wifi.connect("HomeNet", "hunter2hunter2")
     assert "hunter2hunter2" not in caplog.text
     assert all("hunter2hunter2" not in value for value in os.environ.values())
+
+
+def test_status_names_the_network_not_the_profile(fake):
+    fake({
+        DEVICES: {"out": "wifi:connected:preconfigured\n"},
+        LIST_NO_RESCAN: {"out": "*:HomeNet:71:WPA2\n"},
+    })
+    assert wifi.status() == wifi.Status("connected", "HomeNet", 71)
+
+
+def test_status_falls_back_to_the_profile_name_when_the_list_cannot_be_read(fake):
+    fake({DEVICES: {"out": "wifi:connected:preconfigured\n"}, LIST_NO_RESCAN: {"rc": 1}})
+    assert wifi.status() == wifi.Status("connected", "preconfigured", 0)
+
+
+def test_status_with_the_radio_off_says_off(fake):
+    fake({DEVICES: {"out": "wifi:unavailable:\n"}})
+    assert wifi.status() == wifi.Status("off")
+
+
+@pytest.mark.parametrize("words", [
+    "Error: Failed to add/activate new connection: Not authorized to control networking.",
+    "Error: Connection activation failed: Insufficient privileges.",
+])
+def test_a_refusal_for_lack_of_permission_is_not_allowed(fake, words):
+    fake({SHOW: {"out": ""}, "--wait": {"rc": 4, "err": words}, LIST_RESCAN: {"rc": 4, "err": words}})
+    assert wifi.connect("HomeNet", "password1") == wifi.Result(False, "not allowed")
+    assert wifi.scan() == wifi.Result(False, "not allowed")
+
+
+def test_one_network_name_that_is_not_utf8_does_not_blank_the_scan(fake):
+    fake({LIST_RESCAN: {"out_hex": b":Bad\xff:50:WPA2\n:Good:60:WPA2\n".hex()}})
+    assert [n.ssid for n in wifi.scan()] == ["Good", "Bad\ufffd"]
+
+
+def test_nmcli_is_run_in_an_english_utf8_locale(fake):
+    folder = fake({LIST_RESCAN: {"out": ""}})
+    wifi.scan()
+    assert (folder / "env.log").read_text().split() == ["C.UTF-8"]

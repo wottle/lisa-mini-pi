@@ -65,6 +65,8 @@ class WifiScreen:
         self.keyboard_shown = False  # the on-screen keyboard (stage 2): only on the password step
         self.shift = False
         self.symbols = False
+        self.scanning = False
+        self.forget_pending: str | None = None  # the network FORGET asked about, until answered
 
     # -- opening, closing and what comes back -----------------------------------------------------------------
 
@@ -73,12 +75,15 @@ class WifiScreen:
         self.message = ""
         self.password.clear()
         self._hide_keyboard()
+        self.forget_pending = None
+        self.scanning = True
         return [WifiAction("scan"), WifiAction("status")]
 
     def close(self) -> None:
         self.phase = WifiPhase.LIST
         self.password.clear()
         self.message = ""
+        self.forget_pending = None
         self._hide_keyboard()
 
     def _hide_keyboard(self) -> None:
@@ -86,8 +91,16 @@ class WifiScreen:
 
     def set_status(self, status: Status) -> None:
         self.status = status
+        if self.forget_pending is not None and status.ssid != self.forget_pending:
+            self.forget_pending = None
+            self.message = ""
+
+    def on_scan_failed(self, result: Result) -> None:
+        self.scanning = False
+        self.message = result.reason.upper()
 
     def set_networks(self, networks: list[Network]) -> None:
+        self.scanning = False
         current = self.networks[self.selected].ssid if 0 <= self.selected < len(self.networks) else None
         self.networks = list(networks)
         names = [n.ssid for n in self.networks]
@@ -127,6 +140,12 @@ class WifiScreen:
         """`name` is "up", "down", "enter", "escape", "backspace", "tab" or "text" (then `char` is the character)."""
         if self.phase == WifiPhase.CONNECTING:
             return []
+        if self.forget_pending is not None:
+            if name == "enter":
+                return self._confirm_forget()
+            if name == "escape":
+                self._cancel_forget()
+            return []
         if self.phase == WifiPhase.PASSWORD:
             return self._password_key(name, char)
         if name == "up":
@@ -143,6 +162,12 @@ class WifiScreen:
 
     def handle_button(self, name: str) -> list[WifiAction]:
         if self.phase == WifiPhase.CONNECTING:
+            return []
+        if self.forget_pending is not None:
+            if name == "confirm":
+                return self._confirm_forget()
+            if name == "back":
+                self._cancel_forget()
             return []
         if name == "back":
             return self.handle_key("escape")
@@ -204,6 +229,7 @@ class WifiScreen:
             return []
         network = self.networks[self.selected]
         if self.status.state == "connected" and network.ssid == self.status.ssid:
+            self.message = "ALREADY CONNECTED"
             return []
         self.message = ""
         self.pending_ssid = network.ssid
@@ -219,14 +245,25 @@ class WifiScreen:
         return []
 
     def _forget(self) -> list[WifiAction]:
-        if self.status.state != "connected":
-            return []
-        return [WifiAction("forget", self.status.ssid)]
+        """Asks first: one stray F must not drop the network."""
+        if self.status.state == "connected":
+            self.forget_pending = self.status.ssid
+            self.message = f"FORGET {self.status.ssid}? PRESS ENTER"
+        return []
+
+    def _confirm_forget(self) -> list[WifiAction]:
+        ssid, self.forget_pending = self.forget_pending, None
+        self.message = ""
+        return [WifiAction("forget", ssid)]
+
+    def _cancel_forget(self) -> None:
+        self.forget_pending = None
+        self.message = ""
 
     def view_key(self) -> tuple:
         """Everything the picture depends on. The password's length and mask, never its characters."""
         return (
             self.phase, tuple(self.networks), self.selected, self.status, self.message,
             len(self.password.text), self.password.masked, self.pending_ssid,
-            self.keyboard_shown, self.shift, self.symbols,
+            self.keyboard_shown, self.shift, self.symbols, self.scanning, self.forget_pending,
         )

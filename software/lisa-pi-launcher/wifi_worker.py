@@ -15,7 +15,7 @@ import wifi
 @dataclass(frozen=True)
 class WifiEvent:
     kind: str  # "status", "scan", "connect" or "forget"
-    payload: object  # a Status, a list of Networks, or a Result
+    payload: object  # a Status, a list of Networks, or a Result (also for a failed scan)
 
 
 class WifiWorker:
@@ -89,6 +89,4 @@ class WifiWorker:
         except Exception:  # noqa: BLE001 - a broken backend must never end the thread
             if kind == "status":
                 return WifiEvent(kind, wifi.Status("unavailable"))
-            if kind == "scan":
-                return WifiEvent(kind, [])
             return WifiEvent(kind, wifi.Result(False, "unavailable"))

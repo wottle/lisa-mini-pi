@@ -108,10 +108,11 @@ def test_other_security_is_refused_with_a_message():
     assert s.message == "NOT SUPPORTED HERE"
 
 
-def test_choosing_the_connected_network_does_nothing():
+def test_choosing_the_connected_network_says_it_is_already_connected():
     s = screen(status=Status("connected", "HomeNet", 80))
     assert s.handle_key("enter") == []
     assert s.phase == WifiPhase.LIST
+    assert s.message == "ALREADY CONNECTED"
 
 
 # --- the password ---------------------------------------------------------------------------------------------
@@ -232,11 +233,43 @@ def test_keys_are_ignored_while_connecting():
 
 def test_forget_only_when_connected_with_the_button_and_the_f_key():
     s = screen()
-    assert s.handle_button("forget") == []
-    assert s.handle_key("text", "f") == []
-    s.set_status(Status("connected", "HomeNet", 80))
-    assert s.handle_button("forget") == [WifiAction("forget", "HomeNet")]
-    assert s.handle_key("text", "F") == [WifiAction("forget", "HomeNet")]
+    assert s.handle_button("forget") == [] and s.forget_pending is None
+    assert s.handle_key("text", "f") == [] and s.forget_pending is None
+
+
+@pytest.mark.parametrize("ask", [("key", "f"), ("key", "F"), ("button", "forget")])
+@pytest.mark.parametrize("answer", ["enter", "button"])
+def test_forget_asks_first_and_acts_only_on_the_answer(ask, answer):
+    s = screen(status=Status("connected", "HomeNet", 80))
+    asked = s.handle_key("text", ask[1]) if ask[0] == "key" else s.handle_button(ask[1])
+    assert asked == []
+    assert s.forget_pending == "HomeNet"
+    assert s.message == "FORGET HomeNet? PRESS ENTER"
+    done = s.handle_key("enter") if answer == "enter" else s.handle_button("confirm")
+    assert done == [WifiAction("forget", "HomeNet")]
+    assert s.forget_pending is None
+
+
+@pytest.mark.parametrize("cancel", ["escape", "back"])
+def test_forget_can_be_cancelled_and_other_keys_do_nothing_meanwhile(cancel):
+    s = screen(status=Status("connected", "HomeNet", 80))
+    s.handle_button("forget")
+    for name, char in (("text", "f"), ("down", ""), ("tab", ""), ("backspace", "")):
+        assert s.handle_key(name, char) == []
+    assert s.selected == 0 and s.forget_pending == "HomeNet"
+    assert (s.handle_key("escape") if cancel == "escape" else s.handle_button("back")) == []
+    assert s.forget_pending is None and s.message == "" and s.phase == WifiPhase.LIST
+
+
+def test_a_failed_scan_is_said_and_looking_stops():
+    s = WifiScreen()
+    s.open()
+    assert s.scanning
+    s.on_scan_failed(Result(False, "not allowed"))
+    assert not s.scanning and s.message == "NOT ALLOWED"
+    s.open()
+    s.set_networks([])
+    assert not s.scanning
 
 
 def test_forget_result_updates_the_message_and_asks_for_the_status():

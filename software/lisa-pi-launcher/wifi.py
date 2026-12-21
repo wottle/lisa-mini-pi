@@ -6,7 +6,8 @@ variable at call time (default "nmcli"), which is how the tests put a fake in it
 
 What the callers rely on: status() and scan() never raise (an unusable nmcli is "unavailable" and an empty list);
 connect() and forget() answer with a Result whose reason is one of "wrong password", "not found", "timed out",
-"refused", "unavailable". A connect that does not succeed deletes the profile NetworkManager made for it.
+"refused", "not allowed", "unavailable" (scan() answers with such a Result instead of a list when it fails). A
+connect that does not succeed deletes the profile NetworkManager made for it.
 
 The password is on nmcli's command line for the length of the call (nmcli, run without a terminal, takes it no other
 way that is known to work), so `ps` shows it for a moment; on this one-user kiosk that is accepted. It is never
@@ -30,7 +31,9 @@ class Network:
 
 @dataclass(frozen=True)
 class Status:
-    state: str  # "connected", "disconnected", "no-adapter" or "unavailable" (NetworkManager or nmcli not there)
+    # "connected", "disconnected", "off" (radio blocked: often no Wi-Fi country set), "no-adapter" or
+    # "unavailable" (NetworkManager or nmcli not there)
+    state: str
     ssid: str = ""
     signal: int = 0
 
@@ -72,7 +75,10 @@ def _run(args: list[str], timeout: float) -> tuple[int, str, str]:
     """(return code, stdout, stderr). 127 when nmcli cannot be started; raises _TimedOut when it takes too long
     (subprocess.run has killed it by then)."""
     try:
-        done = subprocess.run([nmcli_command(), *args], capture_output=True, text=True, timeout=timeout)
+        # an English UTF-8 locale so _reason() can read the errors; a network name that is not UTF-8 must not
+        # lose the whole answer
+        done = subprocess.run([nmcli_command(), *args], capture_output=True, encoding="utf-8", errors="replace",
+                              env={**os.environ, "LC_ALL": "C.UTF-8"}, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise _TimedOut() from None
     except OSError as error:
@@ -95,13 +101,13 @@ def _rows(output: str) -> list[list[str]]:
     return [split_terse(line) for line in output.splitlines() if line.strip()]
 
 
-def scan(timeout: float = 12.0) -> list[Network]:
+def scan(timeout: float = 12.0) -> "list[Network] | Result":
     try:
-        code, out, _ = _run(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"], timeout)
+        code, out, err = _run(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"], timeout)
     except _TimedOut:
-        return []
+        return Result(False, "timed out")
     if code != 0:
-        return []
+        return Result(False, "unavailable" if code == 127 else _reason(err))
     best: dict[str, Network] = {}
     for row in _rows(out):
         if len(row) < 4 or not row[1]:
@@ -128,13 +134,16 @@ def status(timeout: float = 4.0) -> Status:
         return Status("no-adapter")
     connected = [row for row in wifi_rows if row[1] == "connected"]
     if not connected:
-        return Status("disconnected")
+        return Status("off" if all(row[1] == "unavailable" for row in wifi_rows) else "disconnected")
+    # the CONNECTION column is the profile's name ("preconfigured", "HomeNet 1"), not the network's: that is in
+    # the joined row of the list
     ssid, signal = connected[0][2], 0
     try:
         code, out, _ = _run(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no"], timeout)
         if code == 0:
             for row in _rows(out):
                 if len(row) >= 3 and row[0] == "*":
+                    ssid = row[1] or ssid
                     signal = int(row[2]) if row[2].isdigit() else 0
                     break
     except _TimedOut:
@@ -146,6 +155,8 @@ def _reason(error_text: str) -> str:
     low = error_text.lower()
     if "not running" in low or "could not create nmclient" in low:
         return "unavailable"
+    if "not authorized" in low or "insufficient privileges" in low:
+        return "not allowed"
     if "secrets were required" in low or "wrong password" in low:
         return "wrong password"
     if "no network with ssid" in low:
@@ -204,12 +215,21 @@ def connect(ssid: str, password: str | None, timeout: float = 30.0) -> Result:
     return Result(False, reason)
 
 
+def _network_of(uuid: str, timeout: float) -> str | None:
+    """The network name a saved Wi-Fi profile is for (its profile's own name can be anything)."""
+    try:
+        code, out, _ = _run(["--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show", "uuid", uuid], timeout)
+    except _TimedOut:
+        return None
+    return out.rstrip("\n") if code == 0 else None
+
+
 def forget(ssid: str, timeout: float = 8.0) -> Result:
-    """Deletes the saved Wi-Fi connection(s) called `ssid`, found by their UUIDs among the Wi-Fi ones only."""
+    """Deletes every saved Wi-Fi profile for the network `ssid`, found by UUID among the Wi-Fi ones only."""
     profiles = _wifi_profiles(timeout)
     if profiles is None:
         return Result(False, "unavailable")
-    matches = [uuid for uuid, name in profiles.items() if name == ssid]
+    matches = [uuid for uuid in profiles if _network_of(uuid, timeout) == ssid]
     if not matches:
         return Result(False, "not found")
     if all([_delete_by_uuid(uuid) for uuid in matches]):
