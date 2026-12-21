@@ -40,3 +40,55 @@ def read_argv_log(tmp_path: Path) -> list[list[str]]:
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+class FakeBackend:
+    """The four functions of wifi.py, recording what was asked, able to be slow or to raise."""
+
+    def __init__(self, status=None, networks=None, connect_result=None, forget_result=None, delay=0.0, raises=None):
+        import wifi
+        self.wifi = wifi
+        self._status = status or wifi.Status("disconnected")
+        self.networks = list(networks or [])
+        self.connect_result = connect_result or wifi.Result(True)
+        self.forget_result = forget_result or wifi.Result(True)
+        self.delay = delay
+        self.raises = raises
+        self.calls: list[tuple] = []
+
+    def _enter(self, *call):
+        import time
+        self.calls.append(call)
+        if self.delay:
+            time.sleep(self.delay)
+        if self.raises:
+            raise self.raises
+
+    def set_status(self, status):
+        self._status = status
+
+    def status(self, timeout=4.0):
+        self._enter("status")
+        return self._status
+
+    def scan(self, timeout=12.0):
+        self._enter("scan")
+        return list(self.networks)
+
+    def connect(self, ssid, password, timeout=30.0):
+        self._enter("connect", ssid, password)
+        return self.connect_result
+
+    def forget(self, ssid, timeout=8.0):
+        self._enter("forget", ssid)
+        return self.forget_result
+
+
+def wait_for(condition, timeout=3.0):
+    import time
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.005)
+    return condition()
