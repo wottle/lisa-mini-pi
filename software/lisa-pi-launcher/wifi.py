@@ -17,6 +17,7 @@ logged and never put in the environment.
 import logging
 import os
 import subprocess
+import unicodedata
 from dataclasses import dataclass
 
 log = logging.getLogger("wifi")
@@ -77,13 +78,14 @@ def _run(args: list[str], timeout: float) -> tuple[int, str, str]:
     try:
         # an English UTF-8 locale so _reason() can read the errors; a network name that is not UTF-8 must not
         # lose the whole answer
-        done = subprocess.run([nmcli_command(), *args], capture_output=True, encoding="utf-8", errors="replace",
+        # read as bytes: text mode would turn a carriage return inside a network's name into a new line
+        done = subprocess.run([nmcli_command(), *args], capture_output=True,
                               env={**os.environ, "LC_ALL": "C.UTF-8"}, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise _TimedOut() from None
     except OSError as error:
         return 127, "", str(error)
-    return done.returncode, done.stdout, done.stderr
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
 def _security(field: str) -> str:
@@ -98,7 +100,14 @@ def _security(field: str) -> str:
 
 
 def _rows(output: str) -> list[list[str]]:
-    return [split_terse(line) for line in output.splitlines() if line.strip()]
+    # nmcli ends a row with "\n" and nothing else. splitlines() would also cut at characters a network name may hold
+    # (U+2028, a vertical tab, ...), letting an access point forge rows.
+    return [split_terse(line) for line in output.split("\n") if line.strip()]
+
+
+def _listable(name: str) -> bool:
+    """False for a name with control characters or line separators: it cannot be shown truthfully."""
+    return bool(name) and not any(unicodedata.category(ch) in ("Cc", "Zl", "Zp") for ch in name)
 
 
 def scan(timeout: float = 12.0) -> "list[Network] | Result":
@@ -110,7 +119,7 @@ def scan(timeout: float = 12.0) -> "list[Network] | Result":
         return Result(False, "unavailable" if code == 127 else _reason(err))
     best: dict[str, Network] = {}
     for row in _rows(out):
-        if len(row) < 4 or not row[1]:
+        if len(row) != 4 or not _listable(row[1]):
             continue
         try:
             signal = int(row[2])
@@ -135,20 +144,23 @@ def status(timeout: float = 4.0) -> Status:
     connected = [row for row in wifi_rows if row[1] == "connected"]
     if not connected:
         return Status("off" if all(row[1] == "unavailable" for row in wifi_rows) else "disconnected")
-    # the CONNECTION column is the profile's name ("preconfigured", "HomeNet 1"), not the network's: that is in
-    # the joined row of the list
-    ssid, signal = connected[0][2], 0
+    # The CONNECTION column is the profile's name ("preconfigured", "HomeNet 1"), not the network's: that is in the
+    # active profile itself. Never in the list of networks, which is only what nearby access points say.
+    return Status("connected", _active_network(timeout) or connected[0][2])
+
+
+def _active_network(timeout: float) -> str | None:
+    """The network name of the Wi-Fi profile in use; None when it cannot be read."""
     try:
-        code, out, _ = _run(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no"], timeout)
-        if code == 0:
-            for row in _rows(out):
-                if len(row) >= 3 and row[0] == "*":
-                    ssid = row[1] or ssid
-                    signal = int(row[2]) if row[2].isdigit() else 0
-                    break
+        code, out, _ = _run(["-t", "-f", "UUID,TYPE", "connection", "show", "--active"], timeout)
     except _TimedOut:
-        pass
-    return Status("connected", ssid, signal)
+        return None
+    if code != 0:
+        return None
+    for row in _rows(out):
+        if len(row) >= 2 and row[1] == "802-11-wireless":
+            return _network_of(row[0], timeout)
+    return None
 
 
 def _reason(error_text: str) -> str:

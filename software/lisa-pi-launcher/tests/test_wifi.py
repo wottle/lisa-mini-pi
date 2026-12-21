@@ -56,12 +56,29 @@ def test_a_failed_scan_says_why(fake):
     assert wifi.scan() == wifi.Result(False, "unavailable")
 
 
-def test_status_connected_gives_the_name_and_signal(fake):
+ACTIVE = "-t -f UUID,TYPE connection show --active"
+NETWORK_OF = "--escape no -g 802-11-wireless.ssid connection show uuid "
+
+
+def test_status_connected_names_the_network_of_the_active_wifi_profile(fake):
     fake({
-        DEVICES: {"out": "ethernet:connected:Wired\nwifi:connected:Home Net\nloopback:unmanaged:\n"},
-        LIST_NO_RESCAN: {"out": ":Other:40:WPA2\n*:Home Net:71:WPA2\n"},
+        DEVICES: {"out": "ethernet:connected:Wired\nwifi:connected:preconfigured\nloopback:unmanaged:\n"},
+        ACTIVE: {"out": "u-eth:802-3-ethernet\nu-wifi:802-11-wireless\n"},
+        NETWORK_OF + "u-wifi": {"out": "Home Net\n"},
     })
-    assert wifi.status() == wifi.Status("connected", "Home Net", 71)
+    assert wifi.status() == wifi.Status("connected", "Home Net")
+
+
+def test_status_never_takes_the_name_from_what_is_in_the_air(fake):
+    # a list of networks is whatever nearby access points say; it must not be able to name "the joined one"
+    folder = fake({
+        DEVICES: {"out": "wifi:connected:HomeNet\n"},
+        ACTIVE: {"out": "u1:802-11-wireless\n"},
+        NETWORK_OF + "u1": {"out": "HomeNet\n"},
+        LIST_NO_RESCAN: {"out": "*:Somebody Elses:99:WPA2\n"},
+    })
+    assert wifi.status().ssid == "HomeNet"
+    assert not any("list" in call for call in read_argv_log(folder))
 
 
 def test_status_disconnected(fake):
@@ -199,17 +216,9 @@ def test_the_password_is_not_in_the_environment_or_any_log(fake, caplog, monkeyp
     assert all("hunter2hunter2" not in value for value in os.environ.values())
 
 
-def test_status_names_the_network_not_the_profile(fake):
-    fake({
-        DEVICES: {"out": "wifi:connected:preconfigured\n"},
-        LIST_NO_RESCAN: {"out": "*:HomeNet:71:WPA2\n"},
-    })
-    assert wifi.status() == wifi.Status("connected", "HomeNet", 71)
-
-
-def test_status_falls_back_to_the_profile_name_when_the_list_cannot_be_read(fake):
-    fake({DEVICES: {"out": "wifi:connected:preconfigured\n"}, LIST_NO_RESCAN: {"rc": 1}})
-    assert wifi.status() == wifi.Status("connected", "preconfigured", 0)
+def test_status_falls_back_to_the_profile_name_when_the_active_profile_cannot_be_read(fake):
+    fake({DEVICES: {"out": "wifi:connected:preconfigured\n"}, ACTIVE: {"rc": 1}})
+    assert wifi.status() == wifi.Status("connected", "preconfigured")
 
 
 def test_status_with_the_radio_off_says_off(fake):
@@ -236,3 +245,25 @@ def test_nmcli_is_run_in_an_english_utf8_locale(fake):
     folder = fake({LIST_RESCAN: {"out": ""}})
     wifi.scan()
     assert (folder / "env.log").read_text().split() == ["C.UTF-8"]
+
+
+def test_a_network_name_cannot_forge_more_rows(fake):
+    # splitlines() would have cut these at the odd character and read the rest as a row of its own
+    text = (":Good:60:WPA2\n"
+            ":Ev\u2028*:Forged:99:\n"
+            ":Ve\x0b*:Forged:99:\n"
+            ":Cr\r*:Forged:99:\n"
+            ":Nel\x85*:Forged:99:\n")
+    fake({LIST_RESCAN: {"out_hex": text.encode().hex()}})
+    assert [n.ssid for n in wifi.scan()] == ["Good"]
+
+
+def test_rows_with_the_wrong_number_of_fields_are_ignored(fake):
+    fake({LIST_RESCAN: {"out": ":Short:50\n:Long:50:WPA2:extra\n:Right:40:WPA2\n"}})
+    assert [n.ssid for n in wifi.scan()] == ["Right"]
+
+
+def test_a_joined_emoji_name_is_still_listed(fake):
+    name = "\U0001F468\u200D\U0001F469 home"
+    fake({LIST_RESCAN: {"out_hex": f":{name}:70:WPA2\n".encode().hex()}})
+    assert [n.ssid for n in wifi.scan()] == [name]
