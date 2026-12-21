@@ -6,15 +6,22 @@ import stat
 import sys
 from pathlib import Path
 
-_SCRIPT = '''#!{python}
+_SCRIPT = '''#!@PYTHON@
 import json, os, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(here, "argv.log"), "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
 responses = json.load(open(os.path.join(here, "responses.json")))
 line = " ".join(sys.argv[1:])
+counts_path = os.path.join(here, "counts.json")
+counts = json.load(open(counts_path)) if os.path.exists(counts_path) else {}
 for key, answer in responses.items():
     if line.startswith(key):
+        if isinstance(answer, list):
+            n = counts.get(key, 0)
+            counts[key] = n + 1
+            json.dump(counts, open(counts_path, "w"))
+            answer = answer[min(n, len(answer) - 1)]
         time.sleep(answer.get("sleep", 0))
         sys.stdout.write(answer.get("out", ""))
         sys.stderr.write(answer.get("err", ""))
@@ -27,10 +34,11 @@ sys.exit(1)
 def make_fake_nmcli(tmp_path: Path, responses: dict[str, dict]) -> Path:
     """An executable that logs its argv (one JSON line each in tmp_path/argv.log) and answers by the first key of
     `responses` that is a prefix of the space-joined arguments: {"out": str, "err": str, "rc": int, "sleep": float}
-    (defaults "", "", 0, 0). No key matches: exit 1 with "unmatched" on stderr."""
+    (defaults "", "", 0, 0); a list of such answers is used one per call, the last one repeating. No key matches:
+    exit 1 with "unmatched" on stderr."""
     (tmp_path / "responses.json").write_text(json.dumps(responses))
     script = tmp_path / "fake-nmcli"
-    script.write_text(_SCRIPT.format(python=sys.executable))
+    script.write_text(_SCRIPT.replace("@PYTHON@", sys.executable))
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return script
 

@@ -153,40 +153,65 @@ def _reason(error_text: str) -> str:
     return "refused"
 
 
-def _delete_profile(ssid: str) -> None:
+def _wifi_profiles(timeout: float = 8.0) -> dict[str, str] | None:
+    """{uuid: name} of the saved Wi-Fi connections; None when the list cannot be read."""
     try:
-        _run(["connection", "delete", "id", ssid], 8.0)
+        code, out, _ = _run(["-t", "-f", "UUID,TYPE,NAME", "connection", "show"], timeout)
     except _TimedOut:
-        pass
+        return None
+    if code != 0:
+        return None
+    return {row[0]: row[2] for row in _rows(out) if len(row) >= 3 and row[1] == "802-11-wireless"}
+
+
+def _delete_by_uuid(uuid: str) -> bool:
+    try:
+        code, _, _ = _run(["connection", "delete", "uuid", uuid], 8.0)
+    except _TimedOut:
+        return False
+    return code == 0
+
+
+def _delete_new_profiles(before: dict[str, str] | None) -> None:
+    """Removes the Wi-Fi profiles that exist now and did not before a failed attempt: the ones it made. Nothing is
+    ever deleted by a name (an SSID is whatever an access point says it is, and could equal the name of a wired or
+    an older saved connection), and nothing at all when the list before could not be read."""
+    if before is None:
+        return
+    after = _wifi_profiles()
+    if after is None:
+        return
+    for uuid in after.keys() - before.keys():
+        _delete_by_uuid(uuid)
 
 
 def connect(ssid: str, password: str | None, timeout: float = 30.0) -> Result:
+    before = _wifi_profiles()
     args = ["--wait", str(max(1, int(timeout))), "device", "wifi", "connect", ssid]
     if password is not None:
         args += ["password", password]
     try:
         code, _, err = _run(args, timeout)
     except _TimedOut:
-        _delete_profile(ssid)
+        _delete_new_profiles(before)
         return Result(False, "timed out")
     if code == 0:
         return Result(True)
     reason = "unavailable" if code == 127 else _reason(err)
     log.debug("connect to %r failed: %s", ssid, reason)
     if reason != "unavailable":
-        _delete_profile(ssid)
+        _delete_new_profiles(before)
     return Result(False, reason)
 
 
 def forget(ssid: str, timeout: float = 8.0) -> Result:
-    try:
-        code, _, err = _run(["connection", "delete", "id", ssid], timeout)
-    except _TimedOut:
-        return Result(False, "timed out")
-    if code == 0:
-        return Result(True)
-    if code == 127:
+    """Deletes the saved Wi-Fi connection(s) called `ssid`, found by their UUIDs among the Wi-Fi ones only."""
+    profiles = _wifi_profiles(timeout)
+    if profiles is None:
         return Result(False, "unavailable")
-    if "unknown connection" in err.lower() or "not found" in err.lower():
+    matches = [uuid for uuid, name in profiles.items() if name == ssid]
+    if not matches:
         return Result(False, "not found")
-    return Result(False, _reason(err))
+    if all([_delete_by_uuid(uuid) for uuid in matches]):
+        return Result(True)
+    return Result(False, "refused")

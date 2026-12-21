@@ -20,6 +20,10 @@ def fake(tmp_path, monkeypatch):
     return make
 
 
+def connect_calls(folder):
+    return [call for call in read_argv_log(folder) if call[0] == "--wait"]
+
+
 def test_split_terse_unescapes_colons_and_backslashes():
     assert wifi.split_terse(r"*:Cafe\: West:77:WPA2") == ["*", "Cafe: West", "77", "WPA2"]
     assert wifi.split_terse(r":back\\slash:5:") == ["", "back\\slash", "5", ""]
@@ -86,57 +90,101 @@ def test_connect_passes_name_and_password_as_single_arguments(fake):
     folder = fake({"--wait": {}})
     result = wifi.connect("-weird ssid", ' pass "q" ', timeout=30.0)
     assert result == wifi.Result(True)
-    assert read_argv_log(folder) == [["--wait", "30", "device", "wifi", "connect", "-weird ssid", "password", ' pass "q" ']]
+    assert connect_calls(folder) == [["--wait", "30", "device", "wifi", "connect", "-weird ssid", "password", ' pass "q" ']]
 
 
 def test_connect_to_an_open_network_sends_no_password(fake):
     folder = fake({"--wait": {}})
     wifi.connect("Open Cafe", None)
-    assert read_argv_log(folder)[0][-2:] == ["connect", "Open Cafe"]
+    assert connect_calls(folder)[0][-2:] == ["connect", "Open Cafe"]
 
 
-def test_connect_wrong_password_reports_it_and_deletes_the_profile(fake):
+SHOW = "-t -f UUID,TYPE,NAME connection show"
+BEFORE = "uuid-old:802-11-wireless:HomeNet\nuuid-eth:802-3-ethernet:Wired connection 1\n"
+AFTER = BEFORE + "uuid-new:802-11-wireless:HomeNet 1\n"
+
+
+def deleted(folder):
+    return [call for call in read_argv_log(folder) if call[:2] == ["connection", "delete"]]
+
+
+def test_connect_wrong_password_reports_it_and_deletes_only_the_profile_it_made(fake):
     folder = fake({
+        SHOW: [{"out": BEFORE}, {"out": AFTER}],
         "--wait": {"rc": 4, "err": "Error: Connection activation failed: (7) Secrets were required, but not provided."},
-        "connection delete id HomeNet": {},
+        "connection delete": {},
     })
     assert wifi.connect("HomeNet", "badbadbad") == wifi.Result(False, "wrong password")
-    assert ["connection", "delete", "id", "HomeNet"] in read_argv_log(folder)
+    assert deleted(folder) == [["connection", "delete", "uuid", "uuid-new"]]
+
+
+def test_a_failed_connect_never_deletes_a_profile_by_a_name_that_came_from_the_air(fake):
+    # an access point calling itself like the wired connection must not get that connection deleted
+    folder = fake({
+        SHOW: [{"out": BEFORE}, {"out": BEFORE}],
+        "--wait": {"rc": 10, "err": "Error: No network with SSID 'Wired connection 1' found."},
+        "connection delete": {},
+    })
+    assert wifi.connect("Wired connection 1", "password1") == wifi.Result(False, "not found")
+    assert deleted(folder) == []
+
+
+def test_connect_deletes_nothing_when_the_profile_list_cannot_be_read(fake):
+    folder = fake({
+        SHOW: {"rc": 1, "err": "boom"},
+        "--wait": {"rc": 1, "err": "Error: something else"},
+        "connection delete": {},
+    })
+    assert wifi.connect("HomeNet", "password1") == wifi.Result(False, "refused")
+    assert deleted(folder) == []
 
 
 def test_connect_not_found(fake):
-    fake({"--wait": {"rc": 10, "err": "Error: No network with SSID 'Nope' found."}, "connection delete": {}})
+    fake({SHOW: {"out": BEFORE}, "--wait": {"rc": 10, "err": "Error: No network with SSID 'Nope' found."}})
     assert wifi.connect("Nope", "password1") == wifi.Result(False, "not found")
 
 
 def test_connect_other_failure_is_refused(fake):
-    fake({"--wait": {"rc": 1, "err": "Error: something else"}, "connection delete": {}})
+    fake({SHOW: {"out": BEFORE}, "--wait": {"rc": 1, "err": "Error: something else"}})
     assert wifi.connect("HomeNet", "password1") == wifi.Result(False, "refused")
 
 
-def test_connect_times_out_and_returns(fake):
-    folder = fake({"--wait": {"sleep": 4}, "connection delete": {}})
+def test_connect_times_out_and_returns_and_removes_what_it_made(fake):
+    folder = fake({
+        SHOW: [{"out": BEFORE}, {"out": AFTER}],
+        "--wait": {"sleep": 4},
+        "connection delete": {},
+    })
     start = time.monotonic()
     assert wifi.connect("HomeNet", "password1", timeout=0.5) == wifi.Result(False, "timed out")
     assert time.monotonic() - start < 3
-    assert ["connection", "delete", "id", "HomeNet"] in read_argv_log(folder)
+    assert deleted(folder) == [["connection", "delete", "uuid", "uuid-new"]]
 
 
-def test_forget_deletes_the_connection(fake):
-    folder = fake({"connection delete id HomeNet": {}})
+def test_forget_deletes_the_wifi_profile_of_that_name_and_nothing_else(fake):
+    folder = fake({
+        SHOW: {"out": "uuid-eth:802-3-ethernet:HomeNet\nuuid-wifi:802-11-wireless:HomeNet\nuuid-x:802-11-wireless:Other\n"},
+        "connection delete": {},
+    })
     assert wifi.forget("HomeNet") == wifi.Result(True)
-    assert read_argv_log(folder) == [["connection", "delete", "id", "HomeNet"]]
+    assert deleted(folder) == [["connection", "delete", "uuid", "uuid-wifi"]]
 
 
-def test_forget_an_unknown_connection_is_not_found(fake):
-    fake({"connection delete": {"rc": 10, "err": "Error: unknown connection 'x'."}})
-    assert wifi.forget("x") == wifi.Result(False, "not found")
+def test_forget_with_no_wifi_profile_of_that_name_is_not_found_and_deletes_nothing(fake):
+    folder = fake({SHOW: {"out": "uuid-eth:802-3-ethernet:HomeNet\n"}, "connection delete": {}})
+    assert wifi.forget("HomeNet") == wifi.Result(False, "not found")
+    assert deleted(folder) == []
+
+
+def test_forget_when_nmcli_is_missing_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setenv("NMCLI", str(tmp_path / "nowhere"))
+    assert wifi.forget("HomeNet") == wifi.Result(False, "unavailable")
 
 
 def test_the_password_is_not_in_the_environment_or_any_log(fake, caplog, monkeypatch):
     import logging
     import os
-    fake({"--wait": {"rc": 4, "err": "Secrets were required"}, "connection delete": {}})
+    fake({SHOW: {"out": BEFORE}, "--wait": {"rc": 4, "err": "Secrets were required"}, "connection delete": {}})
     caplog.set_level(logging.DEBUG)
     wifi.connect("HomeNet", "hunter2hunter2")
     assert "hunter2hunter2" not in caplog.text
