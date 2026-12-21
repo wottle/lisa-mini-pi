@@ -1,0 +1,143 @@
+"""wifi.py against a fake nmcli: terse parsing, scanning, status, connecting, forgetting."""
+
+import time
+
+import pytest
+
+import wifi
+from tests.fakes import make_fake_nmcli, read_argv_log
+
+DEVICES = "-t -f TYPE,STATE,CONNECTION device"
+LIST_NO_RESCAN = "-t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no"
+LIST_RESCAN = "-t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan yes"
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    def make(responses):
+        monkeypatch.setenv("NMCLI", str(make_fake_nmcli(tmp_path, responses)))
+        return tmp_path
+    return make
+
+
+def test_split_terse_unescapes_colons_and_backslashes():
+    assert wifi.split_terse(r"*:Cafe\: West:77:WPA2") == ["*", "Cafe: West", "77", "WPA2"]
+    assert wifi.split_terse(r":back\\slash:5:") == ["", "back\\slash", "5", ""]
+
+
+def test_scan_keeps_the_strongest_access_point_per_name_sorted_strongest_first(fake):
+    fake({LIST_RESCAN: {"out": "*:HomeNet:55:WPA2\n:HomeNet:78:WPA2\n:Cafe:60:WPA2\n:Far:10:WPA2\n"}})
+    assert [(n.ssid, n.signal) for n in wifi.scan()] == [("HomeNet", 78), ("Cafe", 60), ("Far", 10)]
+
+
+def test_scan_skips_empty_names(fake):
+    fake({LIST_RESCAN: {"out": "::90:WPA2\n:Real:40:WPA2\n"}})
+    assert [n.ssid for n in wifi.scan()] == ["Real"]
+
+
+def test_scan_security_open_wpa_and_other(fake):
+    fake({LIST_RESCAN: {"out": (
+        ":a:90:\n:b:89:--\n:c:88:WPA2\n:d:87:WPA1 WPA2\n:e:86:WPA3\n:f:85:WPA2 802.1X\n:g:84:WEP\n")}})
+    assert {n.ssid: n.security for n in wifi.scan()} == {
+        "a": "open", "b": "open", "c": "wpa-psk", "d": "wpa-psk", "e": "wpa-psk", "f": "other", "g": "other"}
+
+
+def test_scan_keeps_a_non_ascii_and_a_colon_name_whole(fake):
+    fake({LIST_RESCAN: {"out": ":Café ☕:60:WPA3\n:Cafe\\: West:77:WPA2\n"}})
+    assert [n.ssid for n in wifi.scan()] == ["Cafe: West", "Café ☕"]
+
+
+def test_scan_failure_gives_an_empty_list(fake):
+    fake({LIST_RESCAN: {"rc": 1, "err": "Error: NetworkManager is not running."}})
+    assert wifi.scan() == []
+
+
+def test_status_connected_gives_the_name_and_signal(fake):
+    fake({
+        DEVICES: {"out": "ethernet:connected:Wired\nwifi:connected:Home Net\nloopback:unmanaged:\n"},
+        LIST_NO_RESCAN: {"out": ":Other:40:WPA2\n*:Home Net:71:WPA2\n"},
+    })
+    assert wifi.status() == wifi.Status("connected", "Home Net", 71)
+
+
+def test_status_disconnected(fake):
+    fake({DEVICES: {"out": "wifi:disconnected:\n"}})
+    assert wifi.status() == wifi.Status("disconnected")
+
+
+def test_status_without_a_wifi_device_is_no_adapter(fake):
+    fake({DEVICES: {"out": "ethernet:connected:Wired\n"}})
+    assert wifi.status() == wifi.Status("no-adapter")
+
+
+def test_status_with_networkmanager_down_is_unavailable(fake):
+    fake({DEVICES: {"rc": 1, "err": "Error: NetworkManager is not running."}})
+    assert wifi.status().state == "unavailable"
+
+
+def test_status_when_nmcli_is_missing_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setenv("NMCLI", str(tmp_path / "nowhere"))
+    assert wifi.status().state == "unavailable"
+    assert wifi.scan() == []
+    assert wifi.connect("x", "password1") == wifi.Result(False, "unavailable")
+
+
+def test_connect_passes_name_and_password_as_single_arguments(fake):
+    folder = fake({"--wait": {}})
+    result = wifi.connect("-weird ssid", ' pass "q" ', timeout=30.0)
+    assert result == wifi.Result(True)
+    assert read_argv_log(folder) == [["--wait", "30", "device", "wifi", "connect", "-weird ssid", "password", ' pass "q" ']]
+
+
+def test_connect_to_an_open_network_sends_no_password(fake):
+    folder = fake({"--wait": {}})
+    wifi.connect("Open Cafe", None)
+    assert read_argv_log(folder)[0][-2:] == ["connect", "Open Cafe"]
+
+
+def test_connect_wrong_password_reports_it_and_deletes_the_profile(fake):
+    folder = fake({
+        "--wait": {"rc": 4, "err": "Error: Connection activation failed: (7) Secrets were required, but not provided."},
+        "connection delete id HomeNet": {},
+    })
+    assert wifi.connect("HomeNet", "badbadbad") == wifi.Result(False, "wrong password")
+    assert ["connection", "delete", "id", "HomeNet"] in read_argv_log(folder)
+
+
+def test_connect_not_found(fake):
+    fake({"--wait": {"rc": 10, "err": "Error: No network with SSID 'Nope' found."}, "connection delete": {}})
+    assert wifi.connect("Nope", "password1") == wifi.Result(False, "not found")
+
+
+def test_connect_other_failure_is_refused(fake):
+    fake({"--wait": {"rc": 1, "err": "Error: something else"}, "connection delete": {}})
+    assert wifi.connect("HomeNet", "password1") == wifi.Result(False, "refused")
+
+
+def test_connect_times_out_and_returns(fake):
+    folder = fake({"--wait": {"sleep": 4}, "connection delete": {}})
+    start = time.monotonic()
+    assert wifi.connect("HomeNet", "password1", timeout=0.5) == wifi.Result(False, "timed out")
+    assert time.monotonic() - start < 3
+    assert ["connection", "delete", "id", "HomeNet"] in read_argv_log(folder)
+
+
+def test_forget_deletes_the_connection(fake):
+    folder = fake({"connection delete id HomeNet": {}})
+    assert wifi.forget("HomeNet") == wifi.Result(True)
+    assert read_argv_log(folder) == [["connection", "delete", "id", "HomeNet"]]
+
+
+def test_forget_an_unknown_connection_is_not_found(fake):
+    fake({"connection delete": {"rc": 10, "err": "Error: unknown connection 'x'."}})
+    assert wifi.forget("x") == wifi.Result(False, "not found")
+
+
+def test_the_password_is_not_in_the_environment_or_any_log(fake, caplog, monkeypatch):
+    import logging
+    import os
+    fake({"--wait": {"rc": 4, "err": "Secrets were required"}, "connection delete": {}})
+    caplog.set_level(logging.DEBUG)
+    wifi.connect("HomeNet", "hunter2hunter2")
+    assert "hunter2hunter2" not in caplog.text
+    assert all("hunter2hunter2" not in value for value in os.environ.values())
