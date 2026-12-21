@@ -29,6 +29,18 @@ the picker returns. For the desktop path the polkit rule in `system/` must
 be installed (`provision.sh` does it) or the start is refused and the
 kiosk just respawns via `Restart=always`.
 
+## Wi-Fi (optional)
+
+The picker works the same with no network. A small Wi-Fi icon sits in the panel's top-right corner: the network's
+name beside it when connected, struck through when not. Press `W` or click the icon to open the Wi-Fi screen: the
+networks in range (strongest first, a lock on secured ones), choose one with the arrow keys and Return or the
+mouse, type its password (shown as stars; Tab or SHOW toggles), and it joins; FORGET (or `F`) removes the connected
+network; Escape or BACK returns. NetworkManager keeps the network, so it is joined again after a reboot, and
+Aurora68 gets it from the Pi (`aurora68-boot.sh`). The calls (`nmcli`) run on a background thread (`wifi.py`,
+`wifi_worker.py`); the screen is `wifi_state.py` (what it holds) and `wifi_view.py` (how it looks). The kiosk's user
+needs `system/11-lisa-launcher-wifi.rules` (polkit; `provision.sh` installs it). Design:
+`docs/superpowers/specs/2026-12-21-wifi-picker-design.md`.
+
 ## Configuration
 
 Edit `config.json` to add/remove systems. Each entry needs `id`, `name`,

@@ -52,6 +52,17 @@ Both run Raspberry Pi OS 64-bit (Debian 13 "trixie"), no desktop
 environment at boot — a bare kiosk X11 session (`launcher.service`, see
 below) owns tty1 instead.
 
+## Wi-Fi from the picker (2026-12-21)
+
+Optional, never required. Corner icon + `W` key open a Wi-Fi screen (list, password, connect, forget). Pieces:
+`wifi.py` (nmcli, terse mode, no shell, time limits; deletes only the Wi-Fi profiles a failed attempt made, by UUID),
+`wifi_worker.py` (one thread, so the main loop never waits), `wifi_state.py` (`WifiScreen`, `TextInput`, no pygame),
+`wifi_view.py` (icon, screen, hit tests), `Phase.WIFI` in `state.py`, wired in `launcher.py` (status every 10 s and at
+once after an emulator returns). Letters typed on that screen go into the field: while `Phase.WIFI` the picker's S, R,
+Q, A, W do nothing. The font has the printable ASCII set now (`render_text(..., exact=True)` keeps case; the default
+still upper-cases, so no old screen changed). The kiosk user needs `system/11-lisa-launcher-wifi.rules`. Design and
+plan: `docs/superpowers/specs/2026-12-21-wifi-picker-design.md`, `docs/superpowers/plans/2026-12-21-wifi-picker.md`.
+
 ## Kiosk session architecture
 
 No window manager at all was tried first and caused real, hard-to-diagnose

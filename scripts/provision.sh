@@ -552,6 +552,7 @@ for f in launcher.service launcher-watchdog.service launcher-watchdog.timer; do
   install_for_me "$SYSTEM_DIR/$f" /etc/systemd/system
 done
 install_for_me "$SYSTEM_DIR/10-lisa-launcher-power.rules" /etc/polkit-1/rules.d
+install_for_me "$SYSTEM_DIR/11-lisa-launcher-wifi.rules" /etc/polkit-1/rules.d
 sudo systemctl daemon-reload
 sudo systemctl disable --now lightdm 2>/dev/null || true
 sudo systemctl enable --now launcher.service launcher-watchdog.timer
