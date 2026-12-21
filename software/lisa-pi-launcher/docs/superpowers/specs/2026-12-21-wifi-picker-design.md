@@ -177,3 +177,22 @@ is set, 5 GHz networks do not appear: say so on the screen rather than fail quie
 - Hidden networks are left out of the first version.
 - A failed connection deletes its profile.
 - The on-screen keyboard is its own stage after the keyboard version works.
+
+## Pi 4 findings (2026-12-21, read-only checks over SSH, nmcli 1.52.1)
+
+- `nmcli -t -f TYPE,STATE,CONNECTION device` lists the adapter as `wifi:connected:<name>` and also a `wifi-p2p`
+  device, which `wifi.py` ignores (it matches `wifi` exactly).
+- `nmcli -t -f UUID,TYPE,NAME connection show` prints `802-11-wireless` for Wi-Fi profiles and, on this Pi, a wired
+  one named `Wired connection 1`: the kind of name an access point could copy, which is why `wifi.py` only ever deletes
+  Wi-Fi profiles by UUID.
+- `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list` has a space, not an empty field, in IN-USE for networks
+  not joined and `*` for the joined one; several access points of one network appear as several rows. `wifi.py`
+  handles both.
+- A network name that starts with `-` reaches `nmcli device wifi connect` as data: `No network with SSID '-weird
+  ssid' found` (exit 10), no profile made.
+- polkit defaults (`pkaction --verbose`): `network-control` and `wifi.scan` are allowed for an inactive or active
+  session but need an administrator for a process with no session (the kiosk's case); `settings.modify.system` needs
+  an administrator in every case. The rule `system/11-lisa-launcher-wifi.rules` grants those two and
+  `settings.modify.own` to the kiosk user.
+- Not yet done (needs `sudo` and the kiosk on the Pi): installing the rule, running the launcher there, and the
+  acceptance list above. The rule's action list is the expected minimum until then.
