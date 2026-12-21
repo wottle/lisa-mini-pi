@@ -194,5 +194,7 @@ is set, 5 GHz networks do not appear: say so on the screen rather than fail quie
   session but need an administrator for a process with no session (the kiosk's case); `settings.modify.system` needs
   an administrator in every case. The rule `system/11-lisa-launcher-wifi.rules` grants those two and
   `settings.modify.own` to the kiosk user.
-- Not yet done (needs `sudo` and the kiosk on the Pi): installing the rule, running the launcher there, and the
-  acceptance list above. The rule's action list is the expected minimum until then.
+- Checked by the owner at the Pi 4 (2026-12-21), with the rule installed: FORGET on the joined network, joining it
+  again from the launcher, and the on-screen keyboard. All worked, so the rule's four actions are enough for these.
+- Not reported yet: a wrong password, the network coming back after a reboot, Aurora68 picking it up, and a Pi with
+  the radio off or no adapter.

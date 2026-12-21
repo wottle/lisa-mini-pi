@@ -5,9 +5,8 @@
 // polkit sees the user as not "active" and refuses NetworkManager's actions that an ordinary logged-in user is
 // allowed, the same way it refused power-off before 10-lisa-launcher-power.rules.
 //
-// Only the actions the launcher's nmcli calls need, and only for this user. NOT YET CHECKED ON A PI: this list is
-// the expected minimum; the Pi 4B acceptance step (docs/superpowers/plans/2026-12-21-wifi-picker.md, Task 9) finds
-// which actions the kiosk's own session is actually refused, and this file is then corrected.
+// Only the actions the launcher's nmcli calls need, and only for this user. Checked on a Pi 4B from the kiosk
+// (2026-12-21): forgetting a network and joining it again work with these.
 //   network-control          connect to and disconnect from a network (nmcli device wifi connect)
 //   wifi.scan                ask the adapter to scan (nmcli device wifi list --rescan yes)
 //   settings.modify.system   save the joined network as a system connection, and delete it (forget)
