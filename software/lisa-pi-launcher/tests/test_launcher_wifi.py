@@ -349,3 +349,31 @@ def test_a_failed_scan_leaves_the_launcher_running(wifi_env):
 
     wifi_env.run(script)
     assert seen == [True]
+
+
+def test_a_change_of_signal_strength_alone_does_not_change_the_picker(wifi_env, monkeypatch):
+    # The main screen shows only whether the Pi is connected (and to what); strength belongs to the Wi-Fi screen.
+    keys = []
+
+    class Recording(launcher.RedrawGate):
+        def should_draw(self, key):
+            keys.append(key)
+            return super().should_draw(key)
+
+    monkeypatch.setattr(launcher, "RedrawGate", Recording)
+    backend = wifi_env.use(FakeBackend(status=wifi.Status("connected", "HomeNet", 80)), poll_seconds=0.2)
+    seen = []
+
+    def script():
+        launcher_is_up()
+        time.sleep(0.5)
+        before = keys[-1]
+        for signal in (20, 55, 90):
+            backend.set_status(wifi.Status("connected", "HomeNet", signal))
+            time.sleep(0.45)
+            seen.append(keys[-1] == before)
+        backend.set_status(wifi.Status("disconnected"))
+        seen.append(wait_until(lambda: keys[-1] != before))
+
+    wifi_env.run(script)
+    assert seen == [True, True, True, True]

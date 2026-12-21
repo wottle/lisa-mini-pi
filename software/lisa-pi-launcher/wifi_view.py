@@ -152,14 +152,14 @@ _KEYS_LETTERS = (
     [(c, 1) for c in "1234567890"],
     [(c, 1) for c in "qwertyuiop"],
     [(c, 1) for c in "asdfghjkl"],
-    [("SHIFT", 1.5)] + [(c, 1) for c in "zxcvbnm"] + [("BACK", 1.5)],
+    [("SHIFT", 1.5)] + [(c, 1) for c in "zxcvbnm"] + [("DEL", 1.5)],
     [("123", 1.5), ("SPACE", 5), (".", 1), ("ENTER", 2)],
 )
 _KEYS_SYMBOLS = (
     [(c, 1) for c in "!@#$%^&*()"],
     [(c, 1) for c in "`~-_=+[]{}"],
     [(c, 1) for c in "\\|;:'\",<>"],
-    [("?", 1), ("/", 1), (".", 1), ("BACK", 1.5)],
+    [("?", 1), ("/", 1), (".", 1), ("DEL", 1.5)],
     [("ABC", 1.5), ("SPACE", 5), ("ENTER", 2)],
 )
 

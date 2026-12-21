@@ -61,7 +61,7 @@ def test_clicking_keys_types_into_the_same_password_field():
     assert s.password.text == "Ab1!"
     s.handle_key("text", "x")  # a physical key still works, into the same text
     assert s.password.text == "Ab1!x"
-    press(s, "BACK")
+    press(s, "DEL")
     assert s.password.text == "Ab1!"
 
 
@@ -170,3 +170,10 @@ def test_the_keyboard_button_is_listed_on_the_password_step_only():
     assert "keyboard" in wifi_layout(s)["buttons"]
     s.phase = WifiPhase.LIST
     assert "keyboard" not in wifi_layout(s)["buttons"]
+
+
+def test_the_delete_key_is_called_del_so_it_is_not_taken_for_the_footers_back():
+    s = password_screen()
+    for symbols in (False, True):
+        s.symbols = symbols
+        assert "DEL" in keyboard_layout(s) and "BACK" not in keyboard_layout(s)

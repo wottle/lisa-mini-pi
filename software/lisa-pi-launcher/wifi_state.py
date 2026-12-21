@@ -184,7 +184,7 @@ class WifiScreen:
     def handle_key_press(self, label: str) -> list[WifiAction]:
         """A key of the on-screen keyboard (wifi_view.keyboard_layout names them): a single character types it
         (a letter upper-cased while SHIFT is on, which then goes off), or "SHIFT", "123"/"ABC" (letters and
-        symbols), "SPACE", "BACK", "ENTER". Only on the password step; the text goes where the keyboard's does."""
+        symbols), "SPACE", "DEL" (delete a character), "ENTER". Only on the password step; the text goes where the keyboard's does."""
         if self.phase != WifiPhase.PASSWORD:
             return []
         if label == "SHIFT":
@@ -194,7 +194,7 @@ class WifiScreen:
             self.shift = False
         elif label == "SPACE":
             self.password.type_text(" ")
-        elif label == "BACK":
+        elif label == "DEL":
             self.password.backspace()
         elif label == "ENTER":
             return self._password_key("enter", "")

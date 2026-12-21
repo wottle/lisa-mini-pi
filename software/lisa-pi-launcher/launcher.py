@@ -468,7 +468,8 @@ def main(store: AutoStart | None = None, wifi_backend=None, wifi_poll_seconds: f
         view_key = (
             state.phase, state.selected_index, state.header_text(),
             state.pending_action, hovered_footer, hovered_confirm, auto_id,
-            wifi_status, hovered_icon,
+            # only what the corner icon shows: a change of signal strength alone does not repaint the picker
+            (wifi_status.state, wifi_status.ssid), hovered_icon,
             wifi_screen.view_key() if state.phase == Phase.WIFI else None, hovered_wifi,
         )
         if gate.should_draw(view_key):
