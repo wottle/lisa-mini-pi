@@ -62,6 +62,9 @@ class WifiScreen:
         self.message = ""
         self.password = TextInput()
         self.pending_ssid = ""
+        self.keyboard_shown = False  # the on-screen keyboard (stage 2): only on the password step
+        self.shift = False
+        self.symbols = False
 
     # -- opening, closing and what comes back -----------------------------------------------------------------
 
@@ -69,12 +72,17 @@ class WifiScreen:
         self.phase = WifiPhase.LIST
         self.message = ""
         self.password.clear()
+        self._hide_keyboard()
         return [WifiAction("scan"), WifiAction("status")]
 
     def close(self) -> None:
         self.phase = WifiPhase.LIST
         self.password.clear()
         self.message = ""
+        self._hide_keyboard()
+
+    def _hide_keyboard(self) -> None:
+        self.keyboard_shown = self.shift = self.symbols = False
 
     def set_status(self, status: Status) -> None:
         self.status = status
@@ -94,6 +102,7 @@ class WifiScreen:
         if result.ok:
             self.phase = WifiPhase.LIST
             self.password.clear()
+            self._hide_keyboard()
             self.message = f"CONNECTED TO {self.pending_ssid.upper()}"
             return [WifiAction("status")]
         if result.reason == "wrong password":
@@ -101,6 +110,7 @@ class WifiScreen:
             self.message = "WRONG PASSWORD"
         else:
             self.phase = WifiPhase.LIST
+            self._hide_keyboard()
             self.message = result.reason.upper()
         return []
 
@@ -142,6 +152,30 @@ class WifiScreen:
             return self._forget()
         if name == "show" and self.phase == WifiPhase.PASSWORD:
             self.password.toggle_mask()
+        elif name == "keyboard" and self.phase == WifiPhase.PASSWORD:
+            self.keyboard_shown = not self.keyboard_shown
+        return []
+
+    def handle_key_press(self, label: str) -> list[WifiAction]:
+        """A key of the on-screen keyboard (wifi_view.keyboard_layout names them): a single character types it
+        (a letter upper-cased while SHIFT is on, which then goes off), or "SHIFT", "123"/"ABC" (letters and
+        symbols), "SPACE", "BACK", "ENTER". Only on the password step; the text goes where the keyboard's does."""
+        if self.phase != WifiPhase.PASSWORD:
+            return []
+        if label == "SHIFT":
+            self.shift = not self.shift
+        elif label in ("123", "ABC"):
+            self.symbols = not self.symbols
+            self.shift = False
+        elif label == "SPACE":
+            self.password.type_text(" ")
+        elif label == "BACK":
+            self.password.backspace()
+        elif label == "ENTER":
+            return self._password_key("enter", "")
+        elif len(label) == 1:
+            self.password.type_text(label.upper() if self.shift and label.isalpha() else label)
+            self.shift = False
         return []
 
     def _password_key(self, name: str, char: str) -> list[WifiAction]:
@@ -155,6 +189,7 @@ class WifiScreen:
             self.phase = WifiPhase.LIST
             self.password.clear()
             self.message = ""
+            self._hide_keyboard()
         elif name == "enter":
             if len(self.password.text) < PASSWORD_MIN:
                 self.message = f"{PASSWORD_MIN} TO {PASSWORD_MAX} CHARACTERS"
@@ -193,4 +228,5 @@ class WifiScreen:
         return (
             self.phase, tuple(self.networks), self.selected, self.status, self.message,
             len(self.password.text), self.password.masked, self.pending_ssid,
+            self.keyboard_shown, self.shift, self.symbols,
         )

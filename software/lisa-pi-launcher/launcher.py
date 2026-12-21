@@ -392,6 +392,8 @@ def main(store: AutoStart | None = None, wifi_backend=None, wifi_poll_seconds: f
                     if hit is not None and hit[0] == "row":
                         wifi_screen.selected = hit[1]
                         run_wifi_actions(wifi_screen.handle_key("enter"))
+                    elif hit is not None and hit[0] == "key":
+                        run_wifi_actions(wifi_screen.handle_key_press(hit[1]))
                     elif hit is not None:
                         run_wifi_actions(wifi_screen.handle_button(hit[1]))
                     hovered_wifi = None

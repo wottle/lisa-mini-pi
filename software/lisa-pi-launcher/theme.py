@@ -149,6 +149,8 @@ WIFI_ROW_HEIGHT = 30        # one network in the list
 WIFI_VISIBLE_ROWS = 8       # a count of rows: not scaled
 WIFI_SECTION_GAP = 12       # between the screen's parts
 WIFI_FIELD_HEIGHT = 34      # the password's box
+WIFI_KEY_HEIGHT = 44        # a key of the on-screen keyboard
+WIFI_KEY_GAP = 6            # between its keys
 # What a glyph with a tail (g j p q y | _) draws below the 7-row text box: bitmap_font.CHAR_DESCENT rows of FONT_SCALE.
 TEXT_DESCENT = 4
 
@@ -170,7 +172,7 @@ _SCALED_NAMES = (
     "CHECKER_CELL_SIZE",
     "AUTO_TAG_INSET", "AUTO_TAG_PADDING_X", "AUTO_TAG_HEIGHT", "AUTO_TAG_FONT_SCALE",
     "WIFI_ICON_WIDTH", "WIFI_ICON_HEIGHT", "WIFI_NAME_GAP", "WIFI_ROW_HEIGHT", "WIFI_SECTION_GAP",
-    "WIFI_FIELD_HEIGHT", "TEXT_DESCENT",
+    "WIFI_FIELD_HEIGHT", "WIFI_KEY_HEIGHT", "WIFI_KEY_GAP", "TEXT_DESCENT",
 )
 _BASE = {name: globals()[name] for name in _SCALED_NAMES}
 _BASE_SCREEN = (SCREEN_WIDTH, SCREEN_HEIGHT)

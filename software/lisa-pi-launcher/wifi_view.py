@@ -104,6 +104,7 @@ def _button_labels(screen: WifiScreen) -> list[tuple[str, str]]:
     buttons = [("back", "BACK"), ("connect", "CONNECT")]
     if screen.phase == WifiPhase.PASSWORD:
         buttons.append(("show", "SHOW" if screen.password.masked else "HIDE"))
+        buttons.append(("keyboard", "KEYBOARD"))
     elif screen.status.state == "connected":
         buttons.append(("forget", "FORGET"))
     return buttons
@@ -144,11 +145,51 @@ def wifi_layout(screen: WifiScreen) -> dict:
     return layout
 
 
+_KEYS_LETTERS = (
+    [(c, 1) for c in "1234567890"],
+    [(c, 1) for c in "qwertyuiop"],
+    [(c, 1) for c in "asdfghjkl"],
+    [("SHIFT", 1.5)] + [(c, 1) for c in "zxcvbnm"] + [("BACK", 1.5)],
+    [("123", 1.5), ("SPACE", 5), (".", 1), ("ENTER", 2)],
+)
+_KEYS_SYMBOLS = (
+    [(c, 1) for c in "!@#$%^&*()"],
+    [(c, 1) for c in "`~-_=+[]{}"],
+    [(c, 1) for c in "\\|;:'\",<>"],
+    [("?", 1), ("/", 1), (".", 1), ("BACK", 1.5)],
+    [("ABC", 1.5), ("SPACE", 5), ("ENTER", 2)],
+)
+
+
+def keyboard_layout(screen: WifiScreen) -> dict[str, pygame.Rect]:
+    """The on-screen keyboard's keys by label, in screen coordinates; empty unless it is shown (password step, on
+    demand). Rows are centred; a key of weight w is w units wide (a unit is a tenth of the row, less the gaps)."""
+    if screen.phase != WifiPhase.PASSWORD or not screen.keyboard_shown:
+        return {}
+    layout = wifi_layout(screen)
+    interior = panel_interior_rect(2)
+    gap = theme.WIFI_KEY_GAP
+    unit = (interior.width - 9 * gap) / 10
+    top = layout["message"].bottom + theme.WIFI_SECTION_GAP
+    keys: dict[str, pygame.Rect] = {}
+    for row_index, row in enumerate(_KEYS_SYMBOLS if screen.symbols else _KEYS_LETTERS):
+        widths = [round(weight * unit + (weight - 1) * gap) for _, weight in row]
+        left = interior.left + (interior.width - (sum(widths) + (len(row) - 1) * gap)) // 2
+        y = top + row_index * (theme.WIFI_KEY_HEIGHT + gap)
+        for (label, _), width in zip(row, widths):
+            keys[label] = pygame.Rect(left, y, width, theme.WIFI_KEY_HEIGHT)
+            left += width + gap
+    return keys
+
+
 def wifi_hit_test(screen: WifiScreen, point: tuple[int, int]) -> tuple[str, int | str] | None:
     layout = wifi_layout(screen)
     for index, rect in layout["rows"]:
         if rect.collidepoint(point):
             return ("row", index)
+    for label, rect in keyboard_layout(screen).items():
+        if rect.collidepoint(point):
+            return ("key", label)
     for name, rect in layout["buttons"].items():
         if rect.collidepoint(point):
             return ("button", name)
@@ -233,10 +274,19 @@ def draw_wifi_screen(surface: pygame.Surface, screen: WifiScreen, hovered: tuple
     if screen.message and screen.phase != WifiPhase.CONNECTING:
         _text(surface, _fit(screen.message, interior.width), layout["message"].left, layout["message"].top)
 
+    for label, rect in keyboard_layout(screen).items():
+        typed = label.upper() if screen.shift and label.isalpha() else label
+        hot = hovered == ("key", label) or (label == "SHIFT" and screen.shift)
+        if hot:
+            surface.fill(_BLACK, rect)
+        pygame.draw.rect(surface, _BLACK, rect, width=theme.BORDER_WIDTH)
+        _text(surface, typed, rect.left + (rect.width - _width(typed)) // 2, rect.top + (rect.height - _text_h()) // 2,
+              _WHITE if hot else _BLACK)
+
     surface.fill(_BLACK, layout["rule2"])
     labels = dict(_button_labels(screen))
     for name, rect in layout["buttons"].items():
-        hot = hovered == ("button", name)
+        hot = hovered == ("button", name) or (name == "keyboard" and screen.keyboard_shown)
         if hot:
             surface.fill(_BLACK, rect)
         pygame.draw.rect(surface, _BLACK, rect, width=theme.BORDER_WIDTH)

@@ -153,7 +153,7 @@ def test_buttons_follow_the_phase():
     s.set_status(CONNECTED)
     assert set(wifi_layout(s)["buttons"]) == {"back", "connect", "forget"}
     s.phase = WifiPhase.PASSWORD
-    assert set(wifi_layout(s)["buttons"]) == {"back", "connect", "show"}
+    assert set(wifi_layout(s)["buttons"]) == {"back", "connect", "show", "keyboard"}
     s.phase = WifiPhase.CONNECTING
     assert wifi_layout(s)["buttons"] == {}
 

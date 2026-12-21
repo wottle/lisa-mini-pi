@@ -253,3 +253,35 @@ def test_picker_keys_do_nothing_while_the_wifi_screen_is_open(wifi_env, monkeypa
     wifi_env.run(script)
     assert seen == [True, True]  # nothing marked while open; after Escape A marks the first system, so RIGHT did nothing
     assert spied == []
+
+
+def test_a_network_can_be_joined_with_the_mouse_alone_using_the_on_screen_keyboard(wifi_env):
+    # Stage 2: no keyboard at all. The test mirrors the launcher's Wi-Fi screen to find where to click.
+    from wifi_state import WifiPhase, WifiScreen
+    backend = wifi_env.use(FakeBackend(networks=[HOME]))
+    mirror = WifiScreen()
+    mirror.set_networks([HOME])
+    mirror.set_status(wifi.Status("disconnected"))
+
+    def script():
+        launcher_is_up()
+        icon = wifi_view.wifi_icon_rect(wifi.Status("disconnected"), _row_count(3))
+        click(icon.center)
+        wait_until(lambda: calls(backend, "scan"))
+        time.sleep(0.4)
+        click(wifi_view.wifi_layout(mirror)["rows"][0][1].center)  # the secured network: the password step
+        time.sleep(0.4)
+        mirror.phase = WifiPhase.PASSWORD
+        click(wifi_view.wifi_layout(mirror)["buttons"]["keyboard"].center)
+        time.sleep(0.4)
+        mirror.keyboard_shown = True
+        keys = wifi_view.keyboard_layout(mirror)
+        for label in ("p", "a", "s", "s", "1", "2", "3", "4"):
+            click(keys[label].center)
+            time.sleep(0.1)
+        time.sleep(0.3)
+        click(wifi_view.wifi_layout(mirror)["buttons"]["connect"].center)
+        wait_until(lambda: calls(backend, "connect"))
+
+    wifi_env.run(script)
+    assert calls(backend, "connect") == [("connect", "HomeNet", "pass1234")]
