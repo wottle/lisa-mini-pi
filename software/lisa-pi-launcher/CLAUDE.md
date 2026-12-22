@@ -168,15 +168,21 @@ measured 2026-11-21; see SETUP.md §4). **No GPIO power
   real hardware, not source-reviewed like the others (Apple II has no
   ADB/soft-power concept for this to map onto).
 
-- **Aurora68** (`aurora68-boot.sh`, card `lisa-aurora68`, added 2026-12-16,
-  not yet run on a Pi) - a bare-metal Lisa that restarts the Pi, not an
+- **Aurora68** (`aurora68-boot.sh`, card `lisa-aurora68`, added 2026-12-16;
+  running on a Pi 4B since 2026-12) - a bare-metal Lisa that restarts the Pi, not an
   emulator on Linux. The entry uses the two optional `config.json` fields
   `only_if` (hidden unless `/boot/firmware/aurora68/kernel8.img` exists) and
   `restarts` (confirm first; refused by the `A` key and by auto-start). The
-  script refuses on any board but a Pi 3 and restarts once with
+  script runs on a Pi 3B, 3B+, 3A+ or 4B, refuses other boards, and restarts once with
   `systemctl reboot --reboot-argument="0 tryboot"`. Installed by
   `provision.sh --aurora68-card` (`scripts/aurora68-install.sh`);
   `docs/software-setup.md` §11 is the reference. It uses the LisaEm icon.
+
+- **GSplus** (`gsplus-run-with-led.sh`, Apple IIgs). Its card is shown only when
+  `only_if`'s three files all exist: `~/gsplus/gsplus`, `~/ROM.01`, `~/gsos.hdv`
+  (`only_if` takes a path or a list). Closing it needs `wmctrl` and `xbindkeys`,
+  which a Pi provisioned before GSplus was added may lack. A screen of `@`
+  characters is a bad ROM dump: a good ROM 01 ends `62 fa 74 c0`.
 
 ## Display mode, scaling and redraw (2026-11-21)
 
@@ -229,11 +235,11 @@ measured 2026-11-21; see SETUP.md §4). **No GPIO power
 
 ## Known open items
 
-- **Aurora68 card:** nothing about it has run on a Pi yet. To confirm: that a
-  Pi 3 honours `0 tryboot`, that `os_prefix` covers cmdline/initramfs/DTB,
-  and that the polkit rule's `set-reboot-parameter` (confirmed to exist on
-  trixie, systemd 257) is enough for a restart from the kiosk. The Pi 4 waits on Aurora68's own Pi 4 USB and SD card work; the Pi 5
-  is unsupported (the card stays hidden on both).
+- **Aurora68 card:** the dual boot runs on a Pi 4B (two cards, one provisioned from
+  blank on 2026-12-21). The Pi 5 is unsupported.
+- **LisaEm error 10738** on a freshly provisioned Pi: the hard disk image is tied to
+  the identity it was installed under; take `~/lisaem.conf` from a machine that
+  already boots it (`docs/software-setup.md`, "Reusing an existing Lisa disk image").
 
 - Basilisk II's DGA fullscreen mode was reinstated after the process-group
   signal crash bug (fixed via `start_new_session=True` in
@@ -295,4 +301,4 @@ If asked to work on any of these, treat it as new exploration, not a
 small tweak to the existing fixed-1024x768 assumption baked throughout
 `theme.py` and the case files — check in on the actual direction before
 assuming which of the above (or something else) is being pursued.
-- **Aurora68's Wi-Fi hand-over** (`system/aurora68-wifi-sync`, called by `aurora68-boot.sh` before each restart; installed with a one-command sudoers entry and the chip's firmware by `scripts/aurora68-install.sh`): unit-tested only, not run on a Pi (docs/software-setup.md §11). Tests must always point `AURORA68_SBIN`, `AURORA68_SUDOERS_DIR` and `AURORA68_FIRMWARE_DIR` at temporary folders, never the real ones.
+- **Aurora68's Wi-Fi hand-over** (`system/aurora68-wifi-sync`, called by `aurora68-boot.sh` before each restart; installed with a one-command sudoers entry and the chip's firmware by `scripts/aurora68-install.sh`): runs on a Pi 4B (it writes the Pi's Wi-Fi name and password into the card's `aurora68/cmdline.txt` at every launch, so strip them before giving a card away; docs/software-setup.md §11). Tests must always point `AURORA68_SBIN`, `AURORA68_SUDOERS_DIR` and `AURORA68_FIRMWARE_DIR` at temporary folders, never the real ones.
