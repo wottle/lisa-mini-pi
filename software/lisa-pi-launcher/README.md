@@ -48,7 +48,7 @@ Edit `config.json` to add/remove systems. Each entry needs `id`, `name`,
 `subtitle`, `icon` (path to a PNG), and `command` (an argv list, not a
 shell string) that blocks until the emulator exits. Two optional fields:
 
-- `only_if`: a path; the entry is hidden unless it exists (`$HOME` and `~`
+- `only_if`: a path, or a list of paths; the entry is hidden unless all of them exist (`$HOME` and `~`
   expanded). Keeps `config.json` identical on every Pi while a card for
   something not installed on this one simply does not appear.
 - `restarts`: `true` when the command restarts the whole Pi (the AURORA68

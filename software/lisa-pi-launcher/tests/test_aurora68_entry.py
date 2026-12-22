@@ -65,7 +65,7 @@ def test_only_if_and_restarts_are_read_and_home_is_expanded(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("extra", [
-    {"restarts": "yes"}, {"restarts": 1}, {"only_if": 5}, {"only_if": ""}, {"only_if": ["/a"]},
+    {"restarts": "yes"}, {"restarts": 1}, {"only_if": 5}, {"only_if": ""}, {"only_if": []}, {"only_if": ["/a", ""]}, {"only_if": ["/a", 5]},
 ])
 def test_wrong_types_for_the_new_fields_are_rejected(tmp_path, extra):
     # Catches: a typo like "restarts": "false" (a truthy string) silently
@@ -341,3 +341,39 @@ def test_it_logs_what_it_did(tmp_path):
     run_script(env)
     log = Path(env["AURORA68_LOG"]).read_text()
     assert "restarting into Aurora68" in log and "restart queued" in log
+
+
+def test_only_if_may_name_several_files_and_each_is_expanded(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", "/home/someone")
+    (system,) = load_config(write_config(tmp_path, {"only_if": ["$HOME/bin", "~/rom"]}))
+    assert system.only_if == ["/home/someone/bin", "/home/someone/rom"]
+
+
+def test_an_entry_with_several_files_is_hidden_unless_all_of_them_exist(tmp_path):
+    # Catches: a tile shown for a half-installed system (the program without its ROM or disk).
+    program, rom = tmp_path / "program", tmp_path / "rom"
+    entry = SystemEntry(id="x", name="x", subtitle="", icon="i", command=["c"], only_if=[str(program), str(rom)])
+    assert available([entry]) == []
+    program.write_text("")
+    assert available([entry]) == []
+    rom.write_text("")
+    assert available([entry]) == [entry]
+
+
+def test_the_iigs_card_needs_its_program_rom_and_disk():
+    from pathlib import Path
+    data = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text())
+    (gs,) = [s for s in data["systems"] if s["id"] == "apple2gs"]
+    assert gs["only_if"] == ["$HOME/gsplus/gsplus", "$HOME/ROM.01", "$HOME/gsos.hdv"]
+
+
+def test_the_dependency_check_skips_a_half_installed_hidden_entry(tmp_path):
+    import check_deps
+    config_path = tmp_path / "config.json"
+    present = tmp_path / "present"
+    present.write_text("")
+    config_path.write_text(json.dumps({"systems": [{
+        "id": "gs", "name": "GS", "subtitle": "", "icon": "icons/lisa.png",
+        "command": [str(tmp_path / "missing-program")], "only_if": [str(present), str(tmp_path / "missing-rom")]}]}))
+    results = check_deps._check_config_json_paths(str(config_path))
+    assert len(results) == 1 and results[0].startswith("[SKIP] gs:")

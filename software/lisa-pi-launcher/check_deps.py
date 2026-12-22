@@ -89,10 +89,11 @@ def _check_config_json_paths(config_path: str) -> list[str]:
 
     for system in data.get("systems", []):
         system_id = system.get("id", "?")
-        only_if = system.get("only_if")
-        if only_if and not os.path.exists(config.expand_home(only_if)):
+        needed = [config.expand_home(path) for path in config.only_if_paths(system.get("only_if"))]
+        absent = [path for path in needed if not os.path.exists(path)]
+        if absent:
             # The picker hides this entry on this Pi, so nothing it needs is missing.
-            results.append(f"[SKIP] {system_id}: hidden here (only_if {config.expand_home(only_if)} does not exist)")
+            results.append(f"[SKIP] {system_id}: hidden here (only_if {absent[0]} does not exist)")
             continue
         command = system.get("command", [])
         command = [config.expand_home(a) for a in command]
