@@ -1,0 +1,26 @@
+// Let the Lisa boot launcher's kiosk user use NetworkManager: scan for Wi-Fi networks, join one and forget it
+// (launcher.py's W key and corner icon, wifi.py).
+//
+// Why it is needed: launcher.service runs the kiosk's X session without a login session behind it (no PAMName), so
+// polkit sees the user as not "active" and refuses NetworkManager's actions that an ordinary logged-in user is
+// allowed, the same way it refused power-off before 10-lisa-launcher-power.rules.
+//
+// Only the actions the launcher's nmcli calls need, and only for this user. Checked on a Pi 4B from the kiosk
+// (2026-12-21): forgetting a network and joining it again work with these.
+//   network-control          connect to and disconnect from a network (nmcli device wifi connect)
+//   wifi.scan                ask the adapter to scan (nmcli device wifi list --rescan yes)
+//   settings.modify.system   save the joined network as a system connection, and delete it (forget)
+//   settings.modify.own      the same for a connection owned by this user
+//
+// install_for_me in scripts/provision.sh rewrites the user name below to the account being set up.
+polkit.addRule(function(action, subject) {
+    var actions = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.settings.modify.system",
+        "org.freedesktop.NetworkManager.settings.modify.own",
+    ];
+    if (actions.indexOf(action.id) !== -1 && subject.user === "wottle") {
+        return polkit.Result.YES;
+    }
+});

@@ -10,6 +10,7 @@ class Phase(Enum):
     SELECTING = auto()
     STARTING = auto()
     CONFIRMING = auto()
+    WIFI = auto()  # the Wi-Fi screen is up (see wifi_state.WifiScreen); the picker's own keys and clicks do nothing
 
 
 class LauncherState:
@@ -51,6 +52,15 @@ class LauncherState:
 
     def finish_starting(self) -> None:
         self._phase = Phase.SELECTING
+
+    def open_wifi(self) -> None:
+        """Opens the Wi-Fi screen, from the idle picker only (not over a confirmation or a launch)."""
+        if self._phase == Phase.SELECTING:
+            self._phase = Phase.WIFI
+
+    def close_wifi(self) -> None:
+        if self._phase == Phase.WIFI:
+            self._phase = Phase.SELECTING
 
     @property
     def pending_action(self) -> str | None:

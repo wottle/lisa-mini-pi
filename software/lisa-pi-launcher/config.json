@@ -49,7 +49,8 @@
       "name": "APPLE IIGS",
       "subtitle": "GS/OS",
       "icon": "icons/apple2gs.png",
-      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/gsplus-run-with-led.sh", "-rom", "$HOME/ROM.01", "-s7d1", "$HOME/gsos.hdv"]
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/gsplus-run-with-led.sh", "-rom", "$HOME/ROM.01", "-s7d1", "$HOME/gsos.hdv"],
+      "only_if": ["$HOME/gsplus/gsplus", "$HOME/ROM.01", "$HOME/gsos.hdv"]
     }
   ]
 }

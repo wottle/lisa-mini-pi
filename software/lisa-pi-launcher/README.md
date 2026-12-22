@@ -29,13 +29,26 @@ the picker returns. For the desktop path the polkit rule in `system/` must
 be installed (`provision.sh` does it) or the start is refused and the
 kiosk just respawns via `Restart=always`.
 
+## Wi-Fi (optional)
+
+The picker works the same with no network. A small Wi-Fi icon sits in the panel's top-right corner: the network's
+name beside it when connected, struck through when not. Press `W` or click the icon to open the Wi-Fi screen: the
+networks in range (strongest first, a lock on secured ones), choose one with the arrow keys and Return or the
+mouse, type its password (shown as stars; Tab or SHOW toggles), and it joins; FORGET (or `F`, then Return) removes
+the connected network; Escape or BACK returns. Set the Wi-Fi country when preparing a card (Raspberry Pi Imager, or
+`sudo raspi-config nonint do_wifi_country US`): Raspberry Pi OS keeps the radio off until it is set. NetworkManager keeps the network, so it is joined again after a reboot, and
+Aurora68 gets it from the Pi (`aurora68-boot.sh`). The calls (`nmcli`) run on a background thread (`wifi.py`,
+`wifi_worker.py`); the screen is `wifi_state.py` (what it holds) and `wifi_view.py` (how it looks). The kiosk's user
+needs `system/11-lisa-launcher-wifi.rules` (polkit; `provision.sh` installs it). Design:
+`docs/superpowers/specs/2026-12-21-wifi-picker-design.md`.
+
 ## Configuration
 
 Edit `config.json` to add/remove systems. Each entry needs `id`, `name`,
 `subtitle`, `icon` (path to a PNG), and `command` (an argv list, not a
 shell string) that blocks until the emulator exits. Two optional fields:
 
-- `only_if`: a path; the entry is hidden unless it exists (`$HOME` and `~`
+- `only_if`: a path, or a list of paths; the entry is hidden unless all of them exist (`$HOME` and `~`
   expanded). Keeps `config.json` identical on every Pi while a card for
   something not installed on this one simply does not appear.
 - `restarts`: `true` when the command restarts the whole Pi (the AURORA68

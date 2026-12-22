@@ -64,6 +64,7 @@ from config import available, load_config
 from rendering import (
     RESTART_PREFIX,
     ItemVisual,
+    _row_count as _picker_row_count,
     confirmation_hit_test,
     draw_checkerboard_cached,
     draw_confirmation_dialog,
@@ -74,6 +75,10 @@ from rendering import (
 from autostart import AutoStart
 from redraw import RedrawGate
 from state import LauncherState, Phase
+import wifi
+from wifi_state import WifiScreen
+from wifi_view import draw_wifi_icon, draw_wifi_screen, icon_hit_test, wifi_hit_test
+from wifi_worker import WifiWorker
 
 # The Lisa-style boot-diagnostic animation (CPU/MEM/I/O/EXPANSION test,
 # see boot_diag.py) is disabled as of the 2026-09-25 "CHOOSE YOUR
@@ -92,6 +97,12 @@ _REPAINT_EVENTS = tuple(
     ) if hasattr(pygame, name)
 )
 
+
+# pygame keys the Wi-Fi screen takes by name (everything else printable is typed text).
+_WIFI_KEYS = {
+    pygame.K_UP: "up", pygame.K_DOWN: "down", pygame.K_RETURN: "enter", pygame.K_KP_ENTER: "enter",
+    pygame.K_ESCAPE: "escape", pygame.K_BACKSPACE: "backspace", pygame.K_TAB: "tab",
+}
 
 # How long the screen stays black after a restart command has been accepted.
 _RESTART_GRACE_MS = 60_000
@@ -128,6 +139,8 @@ def _draw_frame(
     header_text: str,
     items: list[ItemVisual],
     hovered_footer: str | None = None,
+    wifi_status: "wifi.Status | None" = None,
+    hovered_icon: bool = False,
 ) -> None:
     # The checkerboard is drawn directly onto real_screen at its own
     # native resolution (never scaled, so it never aliases/moires);
@@ -136,6 +149,14 @@ def _draw_frame(
     # logical surface scaled up to this one anymore.
     draw_checkerboard_cached(real_screen, theme.CHECKER_CELL_SIZE)
     render_frame(real_screen, header_text, items, hovered_footer=hovered_footer)
+    if wifi_status is not None:
+        draw_wifi_icon(real_screen, wifi_status, hovered_icon, row_count=_picker_row_count(len(items)))
+    pygame.display.flip()
+
+
+def _draw_wifi(real_screen: pygame.Surface, screen: WifiScreen, hovered: tuple | None) -> None:
+    draw_checkerboard_cached(real_screen, theme.CHECKER_CELL_SIZE)
+    draw_wifi_screen(real_screen, screen, hovered)
     pygame.display.flip()
 
 
@@ -146,12 +167,15 @@ def _draw_confirmation(
     action: str,
     hovered: str | None,
     names: dict[str, str] | None = None,
+    wifi_status: "wifi.Status | None" = None,
 ) -> None:
     # The picker stays visible underneath the dialog (matches how a modal
     # dialog normally sits over its parent window) rather than blanking
     # the screen.
     draw_checkerboard_cached(real_screen, theme.CHECKER_CELL_SIZE)
     render_frame(real_screen, header_text, items)
+    if wifi_status is not None:
+        draw_wifi_icon(real_screen, wifi_status, False, row_count=_picker_row_count(len(items)))
     draw_confirmation_dialog(real_screen, action, hovered=hovered, names=names)
     pygame.display.flip()
 
@@ -164,7 +188,8 @@ def _open_fullscreen() -> pygame.Surface:
     return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 
 
-def main(store: AutoStart | None = None) -> None:
+def main(store: AutoStart | None = None, wifi_backend=None, wifi_poll_seconds: float = 10.0) -> None:
+    """`wifi_backend` (default: the wifi module) and `wifi_poll_seconds` are for the tests."""
     if store is None:
         store = AutoStart.default()
     # Not pygame.init(): that also opens the sound device, and the picker
@@ -207,6 +232,42 @@ def main(store: AutoStart | None = None) -> None:
 
     state = LauncherState(systems)
 
+    # Wi-Fi (optional: the picker works the same with none). The calls run on a worker thread, never this one.
+    worker = WifiWorker(wifi_backend if wifi_backend is not None else wifi)
+    wifi_status = wifi.Status("disconnected")
+    wifi_screen = WifiScreen()
+    hovered_wifi: tuple | None = None
+    hovered_icon = False
+    worker.request_status()
+    next_status_at = time.monotonic() + wifi_poll_seconds
+
+    def run_wifi_actions(actions) -> None:
+        for action in actions:
+            if action.kind == "scan":
+                worker.request_scan()
+            elif action.kind == "status":
+                worker.request_status()
+            elif action.kind == "connect":
+                worker.request_connect(action.ssid, action.password)
+            elif action.kind == "forget":
+                worker.request_forget(action.ssid)
+            elif action.kind == "close":
+                state.close_wifi()
+                wifi_screen.close()
+
+    def open_wifi() -> None:
+        state.open_wifi()
+        if state.phase == Phase.WIFI:
+            run_wifi_actions(wifi_screen.open())
+
+    def launch(*args, **kwargs):
+        """_launch_selected, then an immediate Wi-Fi status: the network may have changed while an emulator ran."""
+        nonlocal next_status_at
+        result = _launch_selected(*args, **kwargs)
+        worker.request_status()
+        next_status_at = time.monotonic() + wifi_poll_seconds
+        return result
+
     def _perform_confirmed_action(action: str) -> bool:
         """Runs whatever S/Q used to do immediately - now only reached
         after the user has confirmed the dialog. Returns False if the
@@ -221,7 +282,7 @@ def main(store: AutoStart | None = None) -> None:
             if system_id not in ids:
                 return True
             state.select_index(ids.index(system_id))
-            real_screen = _launch_selected(state, real_screen, icons, marked_id(),
+            real_screen = launch(state, real_screen, icons, marked_id(),
                                            header=f"RESTARTING INTO {state.selected.name}...",
                                            restart=True)
             return True
@@ -233,7 +294,7 @@ def main(store: AutoStart | None = None) -> None:
         if session.desktop_installed():
             session.quit_to_desktop()
             return False
-        real_screen = _launch_selected(state, real_screen, icons, auto_id,
+        real_screen = launch(state, real_screen, icons, auto_id,
                                        command=session.terminal_command(),
                                        header="STARTING TERMINAL...")
         return True
@@ -252,16 +313,36 @@ def main(store: AutoStart | None = None) -> None:
     start_now = store.startup(startable_ids)
     if start_now is not None:
         state.select_index([system.id for system in systems].index(start_now))
-        real_screen = _launch_selected(state, real_screen, icons, auto_id)
+        real_screen = launch(state, real_screen, icons, auto_id)
         gate.invalidate()
 
     while running:
         clock.tick(30)
 
+        for wifi_event in worker.poll():
+            if wifi_event.kind == "status":
+                wifi_status = wifi_event.payload
+                wifi_screen.set_status(wifi_status)
+            elif wifi_event.kind == "scan":
+                if isinstance(wifi_event.payload, wifi.Result):
+                    wifi_screen.on_scan_failed(wifi_event.payload)
+                else:
+                    wifi_screen.set_networks(wifi_event.payload)
+            elif wifi_event.kind == "connect":
+                run_wifi_actions(wifi_screen.on_connect_result(wifi_event.payload))
+                worker.request_status()
+            elif wifi_event.kind == "forget":
+                run_wifi_actions(wifi_screen.on_forget_result(wifi_event.payload))
+                worker.request_status()
+        if state.phase == Phase.SELECTING and time.monotonic() >= next_status_at:
+            worker.request_status()
+            next_status_at = time.monotonic() + wifi_poll_seconds
+
         for event in pygame.event.get():
             if event.type in _REPAINT_EVENTS:
                 gate.invalidate()
-            if event.type in _DIAG_EVENT_NAMES:
+            # never log a key typed on the Wi-Fi screen: it may be part of a password
+            if event.type in _DIAG_EVENT_NAMES and not (state.phase == Phase.WIFI and event.type == pygame.KEYDOWN):
                 grab_state = pygame.event.get_grab()
                 active_state = pygame.display.get_active()
                 _diag_log(f"{_DIAG_EVENT_NAMES[event.type]} grab={grab_state} active={active_state} raw={event}")
@@ -297,6 +378,32 @@ def main(store: AutoStart | None = None) -> None:
                     elif choice == "cancel":
                         state.cancel_pending()
                         hovered_confirm = None
+            elif state.phase == Phase.WIFI:
+                # The picker's own keys and clicks do nothing here: what is typed goes to the Wi-Fi screen (a
+                # password may contain S, R, Q, A or W).
+                if event.type == pygame.KEYDOWN:
+                    name = _WIFI_KEYS.get(event.key)
+                    if name is not None:
+                        run_wifi_actions(wifi_screen.handle_key(name))
+                    elif len(event.unicode) == 1 and event.unicode.isprintable():
+                        run_wifi_actions(wifi_screen.handle_key("text", event.unicode))
+                elif event.type == pygame.MOUSEMOTION:
+                    hovered_wifi = wifi_hit_test(wifi_screen, event.pos)
+                    if hovered_wifi is not None and hovered_wifi[0] == "row":
+                        wifi_screen.selected = hovered_wifi[1]
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    hit = wifi_hit_test(wifi_screen, event.pos)
+                    if hit is not None and hit[0] == "row":
+                        wifi_screen.selected = hit[1]
+                        run_wifi_actions(wifi_screen.handle_key("enter"))
+                    elif hit is not None and hit[0] == "key":
+                        run_wifi_actions(wifi_screen.handle_key_press(hit[1]))
+                    elif hit is not None:
+                        run_wifi_actions(wifi_screen.handle_button(hit[1]))
+                    hovered_wifi = None
+                if state.phase != Phase.WIFI:
+                    hovered_wifi = None
+                    gate.invalidate()
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_LEFT:
                     state.move_selection(-1)
@@ -307,7 +414,7 @@ def main(store: AutoStart | None = None) -> None:
                         state.request_confirmation(RESTART_PREFIX + state.selected.id)
                         hovered_footer = None
                     else:
-                        real_screen = _launch_selected(state, real_screen, icons, auto_id)
+                        real_screen = launch(state, real_screen, icons, auto_id)
                     gate.invalidate()
                 elif event.key == pygame.K_s:
                     state.request_confirmation("shutdown")
@@ -324,6 +431,9 @@ def main(store: AutoStart | None = None) -> None:
                 elif event.key == pygame.K_a:
                     store.toggle(state.selected.id, allowed=not state.selected.restarts)
                     auto_id = marked_id()
+                elif event.key == pygame.K_w:
+                    open_wifi()
+                    gate.invalidate()
             elif event.type == pygame.MOUSEMOTION:
                 # Hover selects, mirroring the arrow keys - so someone
                 # without a keyboard can see what they're about to pick
@@ -334,9 +444,14 @@ def main(store: AutoStart | None = None) -> None:
                 if index is not None:
                     state.select_index(index)
                 hovered_footer = footer_hit_test(_system_items_visual(state, icons, auto_id), event.pos)
+                hovered_icon = icon_hit_test(wifi_status, event.pos, _picker_row_count(len(state.systems)))
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 footer_choice = footer_hit_test(_system_items_visual(state, icons, auto_id), event.pos)
-                if footer_choice is not None:
+                if icon_hit_test(wifi_status, event.pos, _picker_row_count(len(state.systems))):
+                    open_wifi()
+                    hovered_icon = False
+                    gate.invalidate()
+                elif footer_choice is not None:
                     state.request_confirmation(footer_choice)
                     hovered_footer = None
                 else:
@@ -347,20 +462,28 @@ def main(store: AutoStart | None = None) -> None:
                             state.request_confirmation(RESTART_PREFIX + state.selected.id)
                             hovered_footer = None
                         else:
-                            real_screen = _launch_selected(state, real_screen, icons, auto_id)
+                            real_screen = launch(state, real_screen, icons, auto_id)
                         gate.invalidate()
 
         view_key = (
             state.phase, state.selected_index, state.header_text(),
             state.pending_action, hovered_footer, hovered_confirm, auto_id,
+            # only what the corner icon shows: a change of signal strength alone does not repaint the picker
+            (wifi_status.state, wifi_status.ssid), hovered_icon,
+            wifi_screen.view_key() if state.phase == Phase.WIFI else None, hovered_wifi,
         )
         if gate.should_draw(view_key):
             items = _system_items_visual(state, icons, auto_id)
-            if state.phase == Phase.CONFIRMING:
-                _draw_confirmation(real_screen, state.header_text(), items, state.pending_action, hovered_confirm, names)
+            if state.phase == Phase.WIFI:
+                _draw_wifi(real_screen, wifi_screen, hovered_wifi)
+            elif state.phase == Phase.CONFIRMING:
+                _draw_confirmation(real_screen, state.header_text(), items, state.pending_action, hovered_confirm, names,
+                                   wifi_status=wifi_status)
             else:
-                _draw_frame(real_screen, state.header_text(), items, hovered_footer)
+                _draw_frame(real_screen, state.header_text(), items, hovered_footer,
+                            wifi_status=wifi_status, hovered_icon=hovered_icon)
 
+    worker.close()
     pygame.quit()
 
 

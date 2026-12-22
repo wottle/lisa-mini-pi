@@ -135,3 +135,33 @@ def test_cancel_pending_returns_to_selecting_without_acting():
 
     assert state.phase == Phase.SELECTING
     assert state.pending_action is None
+
+
+def test_open_wifi_only_from_selecting():
+    state = LauncherState([LISA, MAC])
+    state.request_confirmation("shutdown")
+
+    state.open_wifi()
+    assert state.phase == Phase.CONFIRMING
+
+    state.cancel_pending()
+    state.open_wifi()
+    assert state.phase == Phase.WIFI
+
+
+def test_close_wifi_returns_to_selecting():
+    state = LauncherState([LISA, MAC])
+    state.open_wifi()
+
+    state.close_wifi()
+
+    assert state.phase == Phase.SELECTING
+
+
+def test_close_wifi_leaves_other_phases_alone():
+    state = LauncherState([LISA, MAC])
+    state.request_confirmation("quit")
+
+    state.close_wifi()
+
+    assert state.phase == Phase.CONFIRMING
