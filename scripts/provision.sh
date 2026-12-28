@@ -33,6 +33,13 @@
 #                                   # <1.5GB-RAM machine, but never decides
 #                                   # for you.
 #   ./provision.sh --skip-gs        # skip GSplus (Apple IIgs)
+#   ./provision.sh --skip-lisaem    # skip LisaEm and the wxWidgets build it
+#                                   # needs (the slowest step by far), e.g. on
+#                                   # a Pi whose Lisa is Aurora68
+#   ./provision.sh --skip-minivmac  # skip Mini vMac (Mac OS 6)
+#                                   # The picker hides the tile of whatever
+#                                   # is not installed. Basilisk II (Mac OS 7)
+#                                   # is always installed.
 #   ./provision.sh --skip-boot-splash
 #                                   # skip the custom boot splash/rainbow
 #                                   # screen changes (cosmetic only)
@@ -78,6 +85,8 @@
 # current download URLs if a step 404s.
 set -euo pipefail
 
+SKIP_LISAEM=0
+SKIP_MINIVMAC=0
 SKIP_NEXT=0
 SKIP_APPLE2=0
 SKIP_BOOT_SPLASH=0
@@ -87,6 +96,8 @@ AURORA68_CARD=""
 while [ $# -gt 0 ]; do
   arg="$1"; shift
   case "$arg" in
+    --skip-lisaem) SKIP_LISAEM=1 ;;
+    --skip-minivmac) SKIP_MINIVMAC=1 ;;
     --skip-next) SKIP_NEXT=1 ;;
     --skip-apple2) SKIP_APPLE2=1 ;;
     --skip-boot-splash) SKIP_BOOT_SPLASH=1 ;;
@@ -130,7 +141,7 @@ if [ "$TOTAL_RAM_KB" -gt 0 ] && [ "$TOTAL_RAM_KB" -lt 1572864 ] && { [ "$SKIP_NE
   echo "Pi 3B doesn't get Previous/LinApple installed - not enough headroom"
   echo "on top of LisaEm/Basilisk II/Mini vMac (see docs/software-setup.md's"
   echo "Pi 3B note). Consider re-running with --skip-next --skip-apple2."
-  read -rp "Continue installing all five anyway? [y/N] " REPLY
+  read -rp "Install what you chose anyway? [y/N] " REPLY
   [ "$REPLY" = "y" ] || [ "$REPLY" = "Y" ] || exit 1
 fi
 
@@ -143,8 +154,10 @@ sudo apt install -y \
   python3-pip python3-venv python3-pygame python3-pil \
   basilisk2 \
   openbox xserver-xorg xinit x11-xserver-utils libx11-dev x11-utils \
-  libgtk-3-dev libsdl1.2-dev \
   gpiod xdotool xterm wmctrl xbindkeys
+if [ "$SKIP_LISAEM" -eq 0 ]; then
+  sudo apt install -y libgtk-3-dev libsdl1.2-dev   # only wxWidgets (LisaEm) is built with these
+fi
 
 # ---------------------------------------------------------------------
 step "2. GPIO pin state (LED off, button input with pull-down)"
@@ -153,6 +166,7 @@ pinctrl set 18 op dl
 pinctrl set 17 ip pd
 
 # ---------------------------------------------------------------------
+if [ "$SKIP_LISAEM" -eq 0 ]; then
 step "3. wxWidgets 3.2.1 (GTK), needed by LisaEm"
 # ---------------------------------------------------------------------
 # The upstream LisaEm project's own scripts/build-wx3.2.1-gtk.sh, adapted
@@ -189,8 +203,12 @@ else
   sudo make install
 fi
 export PATH="$WX_PREFIX/bin:$PATH"
+else
+  step "3. wxWidgets - skipped (--skip-lisaem)"
+fi
 
 # ---------------------------------------------------------------------
+if [ "$SKIP_LISAEM" -eq 0 ]; then
 step "4. LisaEm (wottle/lisaem, pi-fuji-media branch)"
 # ---------------------------------------------------------------------
 LISAEM_DIR=~/lisaem-fixes-src
@@ -205,8 +223,12 @@ else
   fi
   ( cd "$LISAEM_DIR" && PATH="$WX_PREFIX/bin:$PATH" ./build.sh clean build )
 fi
+else
+  step "4. LisaEm - skipped (--skip-lisaem)"
+fi
 
 # ---------------------------------------------------------------------
+if [ "$SKIP_MINIVMAC" -eq 0 ]; then
 step "5. Mini vMac (erichelgeson/minivmac fork)"
 # ---------------------------------------------------------------------
 MINIVMAC_SRC=~/minivmac-erich
@@ -231,6 +253,9 @@ else
   )
   mkdir -p "$MINIVMAC_FINAL"
   cp "$MINIVMAC_SRC/minivmac" "$MINIVMAC_FINAL/minivmac"
+fi
+else
+  step "5. Mini vMac - skipped (--skip-minivmac)"
 fi
 
 # ---------------------------------------------------------------------
@@ -652,10 +677,14 @@ need to, at minimum:
 
   1. Place your own legally-obtained ROM/disk files at the paths the
      pre-seeded configs already point at:
-       Lisa:        ~/boot.ROM, ~/lisaem-widget.dc42
        Basilisk II: ~/mac-lciii.rom, ~/macos753.image
-       Mini vMac:   ~/minivmac-final/MacII.ROM, ~/minivmac-final/System6.image
 EOF
+if [ "$SKIP_LISAEM" -eq 0 ]; then
+  echo "       Lisa:        ~/boot.ROM, ~/lisaem-widget.dc42"
+fi
+if [ "$SKIP_MINIVMAC" -eq 0 ]; then
+  echo "       Mini vMac:   ~/minivmac-final/MacII.ROM, ~/minivmac-final/System6.image"
+fi
 if [ "$SKIP_NEXT" -eq 0 ]; then
 cat <<EOF
        Previous:    ~/nextstep.dd (your own NeXTSTEP disk image)

@@ -49,8 +49,17 @@ vMac are installed on the project's Pi 3B - it doesn't have the
 power/performance headroom for Previous and LinApple as well. `config.json`
 is shared/identical across both Pis (every path in it is now uniform), so
 this is purely about which `.deb`s got installed where, not a config
-difference. `check_deps.py` will correctly flag `next`/`apple2` as
-missing on a Pi 3B set up this way - that's expected, not a bug to fix.
+difference. `next` and `apple2` are not
+installed on a Pi 3B set up this way - that's expected, not a bug to fix.
+
+**Installing only some of the emulators (2026-12-28).** `provision.sh` also takes
+`--skip-lisaem` (which leaves out the long wxWidgets build too) and
+`--skip-minivmac`, and the picker now hides the tile of any emulator that is not
+installed, so `check_deps.py` reports those as `[SKIP]`. For a Pi 3B with Mac OS 7,
+Apple II, Apple IIgs and Aurora68 as its Lisa:
+`provision.sh --skip-lisaem --skip-minivmac --skip-next --aurora68-card ~/aurora68-card`.
+Answer `y` to its low-memory question. LinApple and GSplus have not been tried on
+a Pi 3B yet, and neither has this set of options.
 
 ## 1. Apple Lisa emulation: building the patched LisaEm
 
