@@ -5,7 +5,8 @@
       "name": "LISA",
       "subtitle": "OFFICE SYSTEM 3.1",
       "icon": "icons/lisa.png",
-      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/lisa-run-with-led.sh", "-k", "-d"]
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/lisa-run-with-led.sh", "-k", "-d"],
+      "only_if": "$HOME/lisaem-fixes-src/bin/lisaem"
     },
     {
       "id": "lisa-aurora68",
@@ -21,7 +22,8 @@
       "name": "MAC OS 6",
       "subtitle": "SYSTEM 6.0.8",
       "icon": "icons/macintosh6.png",
-      "command": ["$HOME/minivmac-final/minivmac", "-r", "$HOME/minivmac-final/MacII.ROM", "$HOME/minivmac-final/System6.image"]
+      "command": ["$HOME/minivmac-final/minivmac", "-r", "$HOME/minivmac-final/MacII.ROM", "$HOME/minivmac-final/System6.image"],
+      "only_if": "$HOME/minivmac-final/minivmac"
     },
     {
       "id": "macintosh",
@@ -35,14 +37,16 @@
       "name": "NEXT",
       "subtitle": "NEXTSTEP 3.3",
       "icon": "icons/next.png",
-      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/previous-run-with-led.sh"]
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/previous-run-with-led.sh"],
+      "only_if": "/usr/bin/previous"
     },
     {
       "id": "apple2",
       "name": "APPLE II",
       "subtitle": "TOTAL REPLAY",
       "icon": "icons/apple2.png",
-      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/linapple-run-with-led.sh", "--hd1", "$HOME/TotalReplay_v6.1.hdv", "--autoboot", "--fullscreen"]
+      "command": ["$HOME/lisa-mini-pi/software/lisa-pi-launcher/linapple-run-with-led.sh", "--hd1", "$HOME/TotalReplay_v6.1.hdv", "--autoboot", "--fullscreen"],
+      "only_if": "/usr/bin/linapple"
     },
     {
       "id": "apple2gs",
